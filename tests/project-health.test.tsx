@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { healthOf, ProjectHealthBadge } from '../apps/experiment/components/project-health'
+import { healthOf, ProjectHealthBadge } from '@repo/ui'
 import type { Project } from '@repo/types'
 
 const at = (daysAgo: number): Project => ({

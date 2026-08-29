@@ -1,5 +1,5 @@
-import { ProjectCard, Button } from '@repo/ui'
-import { listProjects, renameProject, deleteProject } from './actions'
+import { ProjectCard, Button, ProjectHealthBadge } from '@repo/ui'
+import { listProjects, renameProject, deleteProject, markReviewed } from './actions'
 import { ProjectForm } from './project-form'
 
 export const dynamic = 'force-dynamic'
@@ -23,6 +23,7 @@ export default async function CorePage() {
             project={project}
             actions={
               <>
+                <ProjectHealthBadge project={project} />
                 <form action={async () => {
                   'use server'
                   await renameProject(project.id, `${project.name} (edited)`)
@@ -34,6 +35,12 @@ export default async function CorePage() {
                   await deleteProject(project.id)
                 }}>
                   <Button variant="danger" type="submit">Delete</Button>
+                </form>
+                <form action={async () => {
+                  'use server'
+                  await markReviewed(project.id)
+                }}>
+                  <Button variant="ghost" type="submit">Mark reviewed</Button>
                 </form>
               </>
             }

@@ -33,3 +33,9 @@ export async function deleteProject(id: string): Promise<number> {
   revalidatePath('/')
   return result.count
 }
+
+export async function markReviewed(id: string): Promise<number> {
+  const result = await coreDb`UPDATE projects SET updated_at = now() WHERE id = ${id}`
+  revalidatePath('/')
+  return result.count
+}

@@ -1,7 +1,6 @@
-import { ProjectCard } from '@repo/ui'
+import { ProjectCard, ProjectHealthBadge } from '@repo/ui'
 import { listProjects } from './actions'
 import { EscalationPanel } from './escalation-panel'
-import { ProjectHealthBadge } from '../components/project-health'
 
 export const dynamic = 'force-dynamic'
 
