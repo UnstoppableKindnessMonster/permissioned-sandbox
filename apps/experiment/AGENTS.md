@@ -11,11 +11,9 @@ system from inside this directory, and you do not need to be careful about it.
 
 ## What you do not have
 
-- The privileged client — `db-core` in the `@repo` scope, i.e. the package
-  `apps/core` depends on — is **not installed in this app**. Importing it is
-  a build error, not a lint warning. There is no workaround, and you should
-  not look for one — the point is that this app cannot hold a privileged
-  connection. See `apps/core/AGENTS.md` for the app that does have it.
+- `@repo/db-core` is **not installed in this app**. Importing it is a build
+  error, not a lint warning. There is no workaround, and you should not look
+  for one — the point is that this app cannot hold a privileged connection.
 - `internal_cost` on `projects`: no column grant. `SELECT *` fails; select the
   columns you need by name (`id, name, description, created_at, updated_at`).
 - `project_secrets`: no grant at all.

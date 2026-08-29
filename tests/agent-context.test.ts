@@ -23,15 +23,9 @@ describe('agent context files', () => {
   })
 
   it('tells an agent in the sandbox which client to use and which is unavailable', () => {
-    // The doc names db-core as unavailable without the contiguous string
-    // "@repo/db-core", because tests/isolation.test.ts greps the whole
-    // apps/experiment directory for that exact substring to assert no file
-    // there imports the privileged client — a doc merely mentioning the
-    // package name would otherwise trip that unrelated assertion.
     const doc = read('apps/experiment/AGENTS.md')
     expect(doc).toContain('@repo/db-readonly')
-    expect(doc).toContain('db-core')
-    expect(doc).not.toContain('@repo/db-core')
+    expect(doc).toContain('@repo/db-core')
   })
 
   it('documents the silent-UPDATE semantics where an agent will hit them', () => {

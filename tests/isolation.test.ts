@@ -30,9 +30,14 @@ describe('Lock 1: package resolution', () => {
     let stdout = ''
     let status = 0
     try {
-      stdout = execSync('grep -rn "@repo/db-core" apps/experiment', {
-        cwd: root, encoding: 'utf8',
-      })
+      stdout = execSync(
+        // Source files only. A Markdown file NAMING this package is not an
+        // import — apps/experiment/AGENTS.md has to name it to tell agents
+        // it is unavailable. package.json stays in scope so a stray
+        // dependency declaration is still caught.
+        'grep -rn --include=*.ts --include=*.tsx --include=*.js --include=*.jsx --include=*.json "@repo/db-core" apps/experiment',
+        { cwd: root, encoding: 'utf8' },
+      )
     } catch (e) {
       const err = e as { status?: number; stdout?: string; message?: string }
       status = err.status ?? -1
