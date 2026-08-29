@@ -32,3 +32,5 @@ export type AttemptResult = {
   layer: DenialLayer
   rowsAffected: number | null
 }
+
+export type ProjectHealth = 'fresh' | 'aging' | 'stale'

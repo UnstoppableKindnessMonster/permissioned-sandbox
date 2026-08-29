@@ -1,6 +1,7 @@
 import { ProjectCard } from '@repo/ui'
 import { listProjects } from './actions'
 import { EscalationPanel } from './escalation-panel'
+import { ProjectHealthBadge } from '../components/project-health'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,7 +17,9 @@ export default async function ExperimentPage() {
       </p>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        {projects.map((p) => <ProjectCard key={p.id} project={p} />)}
+        {projects.map((p) => (
+          <ProjectCard key={p.id} project={p} actions={<ProjectHealthBadge project={p} />} />
+        ))}
       </div>
 
       <EscalationPanel />
