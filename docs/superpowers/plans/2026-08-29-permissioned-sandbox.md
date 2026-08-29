@@ -3472,6 +3472,160 @@ separation. Distinct from the repo-scoped skills in .claude/skills/."
 
 ---
 
+## Task 17: Restructure for publication — app under `example/`, docs at root
+
+**Why:** this repo is published as the companion to an argument. A reader landing on it should meet the explanation first and the implementation second. Right now the root is a working monorepo with the docs tucked inside it; that inverts the emphasis. After this task the root reads as a document with a worked example attached.
+
+**Target layout:**
+
+```
+/
+├── README.md              the pattern, for a reader deciding whether to adopt it
+├── AGENTS.md              how an agent should work in this repo
+├── CLAUDE.md              defers to AGENTS.md
+├── .claude/skills/        repo-scoped skills (experiment-feature, promote-to-core)
+├── docs/
+│   ├── PROMOTION.md
+│   ├── POST-2-PROMPT.md
+│   └── superpowers/{specs,plans}
+└── example/               the working implementation
+    ├── apps/{core,experiment}
+    ├── packages/{ui,types,db,db-core,db-readonly}
+    ├── db/{migrations,seed.sql}
+    ├── scripts/
+    ├── tests/
+    ├── docker-compose.yml
+    ├── package.json, pnpm-workspace.yaml, pnpm-lock.yaml
+    ├── turbo.json, tsconfig.base.json, vitest.config.ts
+    └── .npmrc
+```
+
+**Decision — no root `package.json`.** Adding one risks pnpm treating the root as a second workspace root, and it hides which directory is the project. The README documents `cd example` instead. Unambiguous beats convenient here.
+
+**Files:**
+- Move: everything listed under `example/` above, via `git mv` so history follows
+- Modify: `README.md` (paths and commands), `AGENTS.md`, `apps/*/AGENTS.md` if they cite paths, the seven tests that resolve root-relative paths, and both `.claude/skills/*/SKILL.md`
+- Test: `tests/layout.test.ts` (new, lives at `example/tests/`)
+
+- [ ] **Step 1: Write the failing test**
+
+`example/tests/layout.test.ts` — note `repoRoot` is one level above the workspace root now:
+
+```ts
+import { describe, it, expect } from 'vitest'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+const workspace = resolve(__dirname, '..')          // example/
+const repoRoot = resolve(workspace, '..')           // repository root
+
+describe('published layout', () => {
+  it('keeps the explanation at the repository root', () => {
+    for (const f of ['README.md', 'AGENTS.md', 'CLAUDE.md', 'docs/PROMOTION.md']) {
+      expect(existsSync(resolve(repoRoot, f))).toBe(true)
+    }
+  })
+
+  it('keeps the implementation under example/', () => {
+    for (const f of ['package.json', 'docker-compose.yml', 'apps/core', 'apps/experiment',
+                     'packages/ui', 'db/migrations', 'scripts/db-apply.sh']) {
+      expect(existsSync(resolve(workspace, f))).toBe(true)
+    }
+  })
+
+  it('does not leave a second workspace root at the top level', () => {
+    expect(existsSync(resolve(repoRoot, 'package.json'))).toBe(false)
+    expect(existsSync(resolve(repoRoot, 'pnpm-workspace.yaml'))).toBe(false)
+  })
+
+  it('tells the reader where the example lives and how to run it', () => {
+    const readme = readFileSync(resolve(repoRoot, 'README.md'), 'utf8')
+    expect(readme).toMatch(/cd example/)
+  })
+})
+```
+
+- [ ] **Step 2: Run it and watch it fail**
+
+Run from the repo root: `npx vitest run tests/layout.test.ts --root .`
+Expected: FAIL — `example/` does not exist yet.
+
+- [ ] **Step 3: Move the tree**
+
+```bash
+mkdir -p example
+for p in apps packages db scripts tests docker-compose.yml package.json \
+         pnpm-workspace.yaml pnpm-lock.yaml turbo.json tsconfig.base.json \
+         vitest.config.ts .npmrc; do
+  git mv "$p" "example/$p"
+done
+```
+
+`.gitignore` stays at the root — its patterns (`node_modules/`, `.next/`, `.env*`) are unanchored and still match at any depth. Verify that assumption rather than trusting it: after moving, run `git status --short` and confirm no `node_modules` or `.next` path appears as untracked.
+
+Delete the old root `node_modules` if it lingers, then reinstall inside `example/`.
+
+- [ ] **Step 4: Fix the tests that resolve root-relative paths**
+
+Seven files use `resolve(__dirname, '..')` as `root`. That constant now points at `example/`, which is correct for most of them. Three need a second constant for files that live above:
+
+- `tests/readme.test.ts` — `README.md` is now at `resolve(root, '..', 'README.md')`
+- `tests/agent-context.test.ts` — root `AGENTS.md` and `CLAUDE.md` are at `resolve(root, '..')`; the app-scoped `apps/*/AGENTS.md` files stay relative to `root`; `.claude/skills/**` is at `resolve(root, '..', '.claude/skills')`
+- `tests/isolation.test.ts` — its grep runs with `cwd: root`, which is still correct since `apps/experiment` moved with it. Confirm rather than assume.
+
+Introduce a named constant (`repoRoot`) rather than scattering `'..'` through the assertions, so a future move needs one edit.
+
+- [ ] **Step 5: Update every path reference in prose**
+
+Search all Markdown for paths that changed and fix each: `README.md`, `AGENTS.md`, `apps/core/AGENTS.md`, `apps/experiment/AGENTS.md`, both `.claude/skills/*/SKILL.md`, and `docs/PROMOTION.md`.
+
+The README's install block becomes:
+
+```bash
+git clone <repo> && cd <repo>/example
+pnpm install
+pnpm db:start
+pnpm dev
+```
+
+Every `pnpm` command in the README must be introduced as running from `example/`. A reader who copies a command from the middle of the document and runs it at the root should not be silently confused — state the working directory once, prominently, near the top of the install section.
+
+Paths to migrations become `example/db/migrations/...` when cited from a root-level document, and stay `db/migrations/...` inside files that live in `example/`. Get this right per-file rather than with a blanket find-and-replace.
+
+- [ ] **Step 6: Verify**
+
+```bash
+cd example
+pnpm install
+pnpm db:reset
+pnpm test          # expect 86/86 — 82 existing plus 4 new layout tests
+pnpm typecheck
+```
+
+Then confirm both apps still run from the new location: `pnpm dev`, load `http://localhost:3000` and `http://localhost:3000/experiment`, confirm the sandbox renders styled and that clicking Rename still returns the Postgres denial. Stop the servers.
+
+Then re-verify the boundary, since the migration path moved:
+
+```bash
+psql 'postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54322/postgres' -c "update projects set name='pwned';"
+```
+Expected: `ERROR:  permission denied for table projects`
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add -A example .gitignore README.md AGENTS.md CLAUDE.md docs .claude
+git commit -m "refactor: move the implementation under example/, docs to the root
+
+The repository is published as the companion to a written argument, so the
+root should read as the explanation with a worked example attached rather
+than as a monorepo with documentation inside it."
+```
+
+`git add -A` is acceptable HERE and only here, because a rename-heavy move needs git to see deletions and additions together for rename detection to work. Verify with `git status` first that nothing unintended is staged.
+
+---
+
 ## Final verification
 
 - [ ] `pnpm install && pnpm db:start && pnpm db:reset && pnpm test` — every suite green from a clean checkout
