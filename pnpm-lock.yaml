@@ -11,6 +11,9 @@ importers:
       '@repo/db':
         specifier: workspace:*
         version: link:packages/db
+      '@repo/db-readonly':
+        specifier: workspace:*
+        version: link:packages/db-readonly
       '@repo/types':
         specifier: workspace:*
         version: link:packages/types
@@ -62,6 +65,49 @@ importers:
       '@repo/db-core':
         specifier: workspace:*
         version: link:../../packages/db-core
+      '@repo/types':
+        specifier: workspace:*
+        version: link:../../packages/types
+      '@repo/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      next:
+        specifier: 16.3.3
+        version: 16.3.3(@types/node@26.4.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      react:
+        specifier: 19.2.8
+        version: 19.2.8
+      react-dom:
+        specifier: 19.2.8
+        version: 19.2.8(react@19.2.8)
+    devDependencies:
+      '@tailwindcss/postcss':
+        specifier: 4.3.3
+        version: 4.3.3
+      '@types/node':
+        specifier: 26.4.0
+        version: 26.4.0
+      '@types/react':
+        specifier: 19.2.7
+        version: 19.2.7
+      '@types/react-dom':
+        specifier: 19.2.3
+        version: 19.2.3(@types/react@19.2.7)
+      tailwindcss:
+        specifier: 4.3.3
+        version: 4.3.3
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+
+  apps/experiment:
+    dependencies:
+      '@repo/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@repo/db-readonly':
+        specifier: workspace:*
+        version: link:../../packages/db-readonly
       '@repo/types':
         specifier: workspace:*
         version: link:../../packages/types

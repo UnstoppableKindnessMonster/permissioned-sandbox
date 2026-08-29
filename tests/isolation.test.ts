@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { execSync } from 'node:child_process'
 import { classifyDenial } from '@repo/db'
@@ -21,11 +21,25 @@ describe('Lock 1: package resolution', () => {
   })
 
   it('no file under apps/experiment imports @repo/db-core', () => {
-    const hits = execSync(
-      `grep -rn "@repo/db-core" apps/experiment || true`,
-      { cwd: root, encoding: 'utf8' },
-    ).trim()
-    expect(hits).toBe('')
+    // The directory must exist, or this test would pass vacuously.
+    expect(existsSync(resolve(root, 'apps/experiment'))).toBe(true)
+
+    // grep exits 0 with matches, 1 with none, >1 on a real error. Only
+    // exit 1 means "clean" — anything else must fail loudly rather than
+    // be swallowed into an empty string.
+    let stdout = ''
+    let status = 0
+    try {
+      stdout = execSync('grep -rn "@repo/db-core" apps/experiment', {
+        cwd: root, encoding: 'utf8',
+      })
+    } catch (e) {
+      const err = e as { status?: number; stdout?: string; message?: string }
+      status = err.status ?? -1
+      stdout = err.stdout ?? ''
+      if (status > 1) throw new Error(`grep failed (exit ${status}): ${err.message}`)
+    }
+    expect(stdout.trim()).toBe('')
   })
 })
 
