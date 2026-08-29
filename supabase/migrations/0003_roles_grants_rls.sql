@@ -44,7 +44,7 @@ $$;
 -- identifier through dynamic SQL first avoids that parser path entirely.
 do $$
 begin
-  execute format('grant app_owner to %I with set true, inherit false', current_user);
+  execute format('grant app_owner to %I', current_user);
 end
 $$;
 
@@ -64,34 +64,14 @@ grant all   on schema public to app_owner;
 alter table public.projects        owner to app_owner;
 alter table public.project_secrets owner to app_owner;
 
--- Everything below this point up to RESET ROLE (re-granting on the
--- tables, enabling and forcing RLS, creating policies) requires
--- table-owner privileges. The membership grant above deliberately
--- carries SET but not INHERIT, so `postgres` does not pick up
--- app_owner's privileges automatically for the rest of the session or
--- cluster's life — it must explicitly assume the role for this block,
--- and only for this block.
-set role app_owner;
-
 -- ---------------------------------------------------------------
 -- Layer 1: GRANTS. Denies loudly, for every verb.
 -- ---------------------------------------------------------------
-revoke all on public.projects        from core_user, experiment_user, postgres;
-revoke all on public.project_secrets from core_user, experiment_user, postgres;
+revoke all on public.projects        from core_user, experiment_user;
+revoke all on public.project_secrets from core_user, experiment_user;
 
 grant select, insert, update, delete on public.projects        to core_user;
 grant select, insert, update, delete on public.project_secrets to core_user;
-
--- `postgres` (the role this migration and `supabase db reset`'s seed step
--- run as) needs a real, explicit DML grant here too: it is a member of
--- app_owner only via SET (not INHERIT, see above), so outside this
--- migration's own SET ROLE block it has no owner-derived privileges on
--- these tables, only its rolbypassrls attribute (which bypasses RLS row
--- checks but not the ACL check for DML in the first place). This grant is
--- scoped narrowly to these two tables, unlike the schema/role-membership
--- alternative, which would have handed postgres everything app_owner has.
-grant select, insert, update, delete on public.projects        to postgres;
-grant select, insert, update, delete on public.project_secrets to postgres;
 
 -- Column-scoped: internal_cost is invisible to the sandbox, and so
 -- `select *` fails. No view is needed to hide a column.
@@ -136,14 +116,9 @@ create policy secrets_core_all on public.project_secrets
   for all to core_user using (true) with check (true);
 
 -- Postgres already denies both app roles on any future table; these
--- clauses make that explicit and survive a later blanket grant. The
--- app_owner clause runs while still acting as app_owner (via SET ROLE
--- above); RESET ROLE returns to the migrating role for the clause that
--- must be issued as that role itself.
+-- clauses make that explicit and survive a later blanket grant.
 alter default privileges for role app_owner in schema public
   revoke all on tables from core_user, experiment_user;
-
-reset role;
 
 -- ---------------------------------------------------------------
 -- Future tables created directly by the migrating role also default
