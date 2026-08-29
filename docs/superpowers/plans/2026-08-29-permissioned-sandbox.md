@@ -33,6 +33,9 @@
   - core: `postgresql://core_user:core_dev_pw@127.0.0.1:54322/postgres`
   - experiment: `postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54322/postgres`
 - **Ports:** core `3000`, experiment `3001`, Postgres `54322`.
+- **Vitest 4 removed `environmentMatchGlobs`.** Component tests select jsdom with a
+  `// @vitest-environment jsdom` docblock on the FIRST line of the file. A `.tsx` test without
+  it runs under Node and fails at the first `render` with `document is not defined`.
 
 ### Two Postgres semantics every task must respect
 
@@ -1128,15 +1131,18 @@ export default defineConfig({
     setupFiles: ['tests/setup.ts'],
     testTimeout: 20_000,
     fileParallelism: false,
-    environmentMatchGlobs: [['tests/**/*.test.tsx', 'jsdom']],
+    // Vitest 4 REMOVED `environmentMatchGlobs`. Per-file environment is
+    // selected with a `// @vitest-environment jsdom` docblock at the top of
+    // each component test instead. Node stays the default here.
     environment: 'node',
   },
 })
 ```
 
-`tests/ui.test.tsx`:
+`tests/ui.test.tsx` — the docblock on line 1 is required; without it this file runs under Node and every `render` call fails with `document is not defined`:
 
 ```tsx
+// @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { ProjectCard, ErrorPanel } from '@repo/ui'
@@ -2144,9 +2150,10 @@ A real feature, built the way a product builder would build it: read-only, in th
 
 - [ ] **Step 1: Write the failing test**
 
-`tests/project-health.test.tsx`:
+`tests/project-health.test.tsx` — note the required jsdom docblock on line 1:
 
 ```tsx
+// @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { healthOf, ProjectHealthBadge } from '../apps/experiment/components/project-health'
@@ -2271,9 +2278,10 @@ The spec's claim is "refinement, not reconstruction." This task tests it. **If t
 
 - [ ] **Step 1: Write the failing test**
 
-`tests/promotion.test.tsx`:
+`tests/promotion.test.tsx` — note the required jsdom docblock on line 1:
 
 ```tsx
+// @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
