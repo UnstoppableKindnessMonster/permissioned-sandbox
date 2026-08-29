@@ -11,9 +11,6 @@ importers:
       '@repo/db':
         specifier: workspace:*
         version: link:packages/db
-      '@repo/db-readonly':
-        specifier: workspace:*
-        version: link:packages/db-readonly
       '@repo/types':
         specifier: workspace:*
         version: link:packages/types
