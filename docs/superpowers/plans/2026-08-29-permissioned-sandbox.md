@@ -15,7 +15,16 @@
 - **Node** >= 24, **pnpm** >= 11. Repo pins `packageManager` in root `package.json`.
 - **TypeScript** `~5.9.3`. Do not use TypeScript 7 — it is stable but the Next 16 tooling chain is not yet validated against it, and version archaeology is not what this PoC is for.
 - **All migrations are plain SQL**, portable to any Postgres 15+. No Supabase-specific constructs (`auth.*`, `storage.*`, `supabase_*` roles). The Supabase CLI is a container runner, nothing more.
-- **Role-creating migrations must be idempotent.** Postgres roles are cluster-scoped and survive `supabase db reset`, which drops only the database. Every `CREATE ROLE` goes inside a `DO $$ ... IF NOT EXISTS ... $$` block or reset fails on the second run.
+- **Role-creating migrations must be idempotent.** VERIFIED EMPIRICALLY, and not for the
+  reason originally written here: `supabase db reset` recreates the whole cluster, so roles
+  do NOT survive it — a probe role present before a reset was gone after. Plain `CREATE ROLE`
+  would therefore work fine under `db reset` alone.
+  The guards stay anyway, because `db reset` is not the only way these migrations run. Applied
+  forward against an already-provisioned cluster — `supabase db push`, a production database,
+  or any of the deployment targets in the README — the roles already exist and an unguarded
+  `CREATE ROLE` aborts the migration with `role "core_user" already exists`. Since the spec
+  requires these migrations to be portable to any Postgres 15+, every `CREATE ROLE` goes
+  inside a `DO $$ ... IF NOT EXISTS ... $$` block.
 - **`app_owner` owns every table.** Never `core_user`. Table owners bypass RLS and can re-grant to themselves; making the app role the owner silently defeats both layers.
 - **Package names:** `@repo/types`, `@repo/db`, `@repo/db-core`, `@repo/db-readonly`, `@repo/ui`.
 - **`apps/experiment/package.json` must never list `@repo/db-core`.** This is asserted by a test.

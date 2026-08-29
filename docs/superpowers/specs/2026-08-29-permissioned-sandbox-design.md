@@ -275,4 +275,5 @@ Manual demo, after the suite passes: core CRUD works at `/`; every escalation bo
 
 - **Connection pooling and `SET ROLE`.** Not applicable here — each app holds a distinct credential and connects as its own role, so there is no per-request role switching to leak across pooled connections. Worth flagging for anyone adapting this to a Supabase-pooler or PgBouncer deployment, where the transaction-pooling mode changes the analysis.
 - **Migration ordering.** Role and grant migrations must run after table creation. Enforced by filename ordering (`0003_` after `0001_`).
+- **Role idempotency.** `supabase db reset` recreates the cluster, so roles do not survive it (verified). Guards on `CREATE ROLE` are still required for the forward-application path — `db push`, or any already-provisioned cluster — where the roles do exist and an unguarded create aborts the migration.
 - **Tailwind v4 `@source` across workspace packages.** Class scanning across package boundaries needs explicit `@source` directives; a missed directive produces silently unstyled shared components. Covered by the manual demo.
