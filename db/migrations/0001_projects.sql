@@ -1,6 +1,6 @@
 create extension if not exists "pgcrypto";
 
-create table public.projects (
+create table if not exists public.projects (
   id            uuid primary key default gen_random_uuid(),
   name          text not null,
   description   text not null default '',

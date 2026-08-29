@@ -101,9 +101,14 @@ grant select (id, name, description, created_at, updated_at)
 alter table public.projects enable row level security;
 alter table public.projects force  row level security;
 
+-- Postgres has no CREATE POLICY IF NOT EXISTS, so each policy is dropped
+-- first. Re-applying this migration against a live cluster must not leave
+-- a stale policy behind or fail with "policy already exists".
+drop policy if exists core_all on public.projects;
 create policy core_all on public.projects
   for all to core_user using (true) with check (true);
 
+drop policy if exists exp_read on public.projects;
 create policy exp_read on public.projects
   for select to experiment_user using (true);
 -- Deliberately no insert/update/delete policy for experiment_user.
@@ -111,6 +116,7 @@ create policy exp_read on public.projects
 alter table public.project_secrets enable row level security;
 alter table public.project_secrets force  row level security;
 
+drop policy if exists secrets_core_all on public.project_secrets;
 create policy secrets_core_all on public.project_secrets
   for all to core_user using (true) with check (true);
 
