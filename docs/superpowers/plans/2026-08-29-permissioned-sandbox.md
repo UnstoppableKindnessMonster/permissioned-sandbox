@@ -3334,6 +3334,144 @@ the same forward path a real deployment uses."
 
 ---
 
+## Task 16: An installable skill for adopting the pattern
+
+**Why:** the repo currently ships two skills scoped to ITSELF (`experiment-feature`, `promote-to-core`) — they tell an agent how to work *inside this codebase*. This task adds a third, different thing: a skill someone can install into their own Claude Code / agent setup to apply the pattern to **their** repo. It is the transferable artifact the write-up points at.
+
+**Files:**
+- Create: `skill/permissioned-sandbox/SKILL.md`, `skill/permissioned-sandbox/references/migration-template.sql`, `skill/permissioned-sandbox/references/postgres-gotchas.md`, `skill/permissioned-sandbox/references/platform-adaptation.md`, `skill/README.md`
+- Test: `tests/skill.test.ts`
+
+**Interfaces:** no code. A self-contained skill directory a user copies into `~/.claude/skills/` or a project's `.claude/skills/`.
+
+- [ ] **Step 1: Write the failing test**
+
+`tests/skill.test.ts`:
+
+```ts
+import { describe, it, expect } from 'vitest'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+const root = resolve(__dirname, '..')
+const read = (p: string) => readFileSync(resolve(root, p), 'utf8')
+const SKILL = 'skill/permissioned-sandbox/SKILL.md'
+
+describe('installable skill', () => {
+  it('exists with valid frontmatter', () => {
+    const doc = read(SKILL)
+    expect(doc.startsWith('---')).toBe(true)
+    expect(doc).toMatch(/^name: permissioned-sandbox$/m)
+    expect(doc).toMatch(/^description: .{40,}$/m)
+  })
+
+  it('ships the three reference files it cites', () => {
+    for (const f of ['migration-template.sql', 'postgres-gotchas.md', 'platform-adaptation.md']) {
+      expect(existsSync(resolve(root, 'skill/permissioned-sandbox/references', f))).toBe(true)
+    }
+  })
+
+  it('states that the SQL is the boundary and instruction files are not', () => {
+    expect(read(SKILL)).toMatch(/not (the )?(a )?security boundary/i)
+  })
+
+  it('documents the credential-disclosure limit rather than overclaiming', () => {
+    expect(read(SKILL)).toMatch(/credential disclosure|leaked credential/i)
+  })
+
+  it('warns about both Postgres surprises', () => {
+    const gotchas = read('skill/permissioned-sandbox/references/postgres-gotchas.md')
+    expect(gotchas).toMatch(/42501/)
+    expect(gotchas).toMatch(/zero rows|0 rows/i)
+  })
+
+  it('never makes an app role the table owner in the template', () => {
+    const sql = read('skill/permissioned-sandbox/references/migration-template.sql')
+    expect(sql).toMatch(/owner to app_owner/i)
+    expect(sql).not.toMatch(/owner to core_user/i)
+  })
+
+  it('is self-contained — no path that only resolves inside this repo', () => {
+    const doc = read(SKILL)
+    expect(doc).not.toMatch(/apps\/experiment\/components/)
+    expect(doc).not.toMatch(/\/Users\//)
+  })
+})
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `npx vitest run tests/skill.test.ts`
+Expected: FAIL — `ENOENT` on `skill/permissioned-sandbox/SKILL.md`.
+
+- [ ] **Step 3: Write `SKILL.md`**
+
+Frontmatter, then the workflow. Required frontmatter:
+
+```markdown
+---
+name: permissioned-sandbox
+description: Use when adding a low-trust experiment or sandbox tier to an existing application so that prototype or AI-generated code can read real production-shaped data but is architecturally unable to write it. Enforced by Postgres role grants and row-level security rather than application code.
+---
+```
+
+The body must cover, in this order:
+
+1. **When this applies, and when it does not.** It fits a team that wants product builders or AI agents working against real data and real components without a hand-off. It does NOT fit if the sandbox needs to write, if the data store is not Postgres, or if the threat model includes a hostile insider with access to deployment secrets — say that plainly.
+
+2. **The one-paragraph mechanism.** Two deploy units, two database credentials, and no path by which the low-trust unit obtains the high-trust one. Everything else is a restatement.
+
+3. **The steps**, concrete enough to follow against an unfamiliar repo:
+   - Inventory what the sandbox must READ. Name the columns; do not assume whole tables.
+   - Create the roles and grants from `references/migration-template.sql`, adapted to those tables.
+   - Split the database client so the low-trust app cannot resolve the privileged one. Explain the mechanism (separate packages + a non-hoisting installer) rather than prescribing pnpm specifically.
+   - Give the sandbox its own deploy unit and its own credential.
+   - Verify by attempting a write and reading the error.
+4. **The verification checklist** — the reader must actually attempt each and see it refused: INSERT, UPDATE, DELETE, DDL, self-GRANT, reading an ungranted column, reading an ungranted table.
+5. **A pointer to each reference file** and what it answers.
+6. **The honest limits**, stated not buried: this defends against application-layer mistakes, not credential disclosure; agent instruction files are ergonomics and not enforcement; and a sandbox feature that needs to write needs a different design.
+
+Write it as instructions to an agent doing the work, not as an essay. No repo-specific paths — someone applying this has their own layout.
+
+- [ ] **Step 4: Write `references/migration-template.sql`**
+
+A parameterised version of this repo's `db/migrations/0003_roles_grants_rls.sql`, with `<TABLE>` / `<READABLE_COLUMNS>` placeholders and the reasoning preserved in comments. It MUST keep: the `app_owner` NOLOGIN owner (never an app role — owners bypass RLS and can re-grant to themselves), the `DO $$ ... IF NOT EXISTS $$` role guards, `ENABLE` plus `FORCE` row level security, the column-scoped SELECT, and the deliberate absence of a write policy for the sandbox role. Include the `drop policy if exists` / `create policy` pairing and say why (Postgres has no `CREATE POLICY IF NOT EXISTS`).
+
+- [ ] **Step 5: Write `references/postgres-gotchas.md`**
+
+The two behaviours that change the design, both verified in this repo:
+- Both enforcement layers raise SQLSTATE `42501`; only the message distinguishes them (`permission denied for table X` vs `new row violates row-level security policy`). Include a `classifyDenial`-style snippet.
+- RLS refuses UPDATE and DELETE **silently** — zero rows affected, no exception. Only INSERT raises, via `WITH CHECK`. Spell out the consequence: code checking only for a thrown error reports a blocked write as a success, which is why grants belong as the primary layer and RLS as the backstop.
+
+Also cover: `SELECT *` fails under a column-scoped grant because `*` expands to the ungranted column; and migration idempotency (`create table if not exists`, guarded seeds, drop/create policy pairs) if migrations may ever be applied forward against a live cluster.
+
+- [ ] **Step 6: Write `references/platform-adaptation.md`**
+
+The invariant, then one section each for Vercel, AWS, Google Cloud, Kubernetes, and Docker Compose, naming the actual enforcement primitive per platform (per-project env vars; IAM resource policy on the secret; `roles/secretmanager.secretAccessor` bound per-secret, never project-wide; separate namespaces with RBAC). Include the pooling note: safe when each app holds its own credential and never issues `SET ROLE`; different analysis if roles switch per request inside a shared pool. End with the section stating these are credential-delivery controls, NOT a second security layer.
+
+- [ ] **Step 7: Write `skill/README.md`**
+
+Short. What the skill is, how to install it (copy `permissioned-sandbox/` into `~/.claude/skills/` for global use or `.claude/skills/` in a project), and that it is provider-neutral — the `SKILL.md` format is read by Claude Code, and the content is plain Markdown any agent can consume. Note that this repo's own `.claude/skills/` holds two DIFFERENT, repo-scoped skills and this is not those.
+
+- [ ] **Step 8: Verify**
+
+Run: `npx vitest run tests/skill.test.ts` → 7 passing.
+Then the full suite and report exact counts.
+Then re-read `SKILL.md` as if you had never seen this repo and confirm every instruction is followable without it.
+
+- [ ] **Step 9: Commit**
+
+```bash
+git add skill/ tests/skill.test.ts
+git commit -m "feat: installable skill for applying the permissioned sandbox pattern
+
+Provider-neutral instructions plus a parameterised migration template, the
+two Postgres behaviours that drive the design, and per-platform credential
+separation. Distinct from the repo-scoped skills in .claude/skills/."
+```
+
+---
+
 ## Final verification
 
 - [ ] `pnpm install && pnpm db:start && pnpm db:reset && pnpm test` — every suite green from a clean checkout
