@@ -3095,6 +3095,10 @@ not the security boundary."
 ## Final verification
 
 - [ ] `pnpm install && pnpm db:start && pnpm db:reset && pnpm test` — every suite green from a clean checkout
+- [ ] `pnpm typecheck` — passes. Load-bearing, not routine: the `@ts-expect-error` guard keeping
+      `internalCost` off the shared `Project` type only fires under `tsc`. `pnpm test` alone
+      does not catch a regression there, because Vitest transpiles TypeScript without
+      type-checking it.
 - [ ] `pnpm build` — both apps build
 - [ ] `pnpm dev` — `/` supports full CRUD; `/experiment` renders and every escalation is refused
 - [ ] `docs/PROMOTION.md` contains a measured diffstat, not an estimate
