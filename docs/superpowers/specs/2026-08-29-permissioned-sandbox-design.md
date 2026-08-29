@@ -249,7 +249,7 @@ This is the property that makes the pattern suitable for AI-assisted building in
 
 ## Verification
 
-Vitest running against the real local Postgres. The local database is started via the Supabase CLI (`supabase start`, Postgres on port 54322), used purely as managed Postgres — every migration is plain SQL with no Supabase-specific constructs, portable to any instance. A `docker-compose.yml` is included as an alternative for anyone without the Supabase CLI.
+Vitest running against the real local Postgres. The local database is started via the Supabase CLI (`supabase start`, Postgres on port 54422), used purely as managed Postgres — every migration is plain SQL with no Supabase-specific constructs, portable to any instance. A `docker-compose.yml` is included as an alternative for anyone without the Supabase CLI.
 
 | Suite | Asserts |
 |---|---|
