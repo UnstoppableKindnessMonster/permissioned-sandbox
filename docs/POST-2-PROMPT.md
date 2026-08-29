@@ -23,7 +23,10 @@ willing to show error messages.
 
 ## What was actually built
 
-A Turborepo monorepo, working end to end, 77 passing tests across 14 files.
+A Turborepo monorepo, working end to end, **95 passing tests** across 17 files, 41 commits.
+
+The repository is laid out for a reader: documentation at the root, the working implementation
+under `example/`, and an installable skill under `skill/`.
 
 - `apps/core` — high trust, full CRUD, connects as the Postgres role `core_user`
 - `apps/experiment` — the sandbox, connects as `experiment_user`, served at `/experiment`
@@ -35,6 +38,28 @@ A Turborepo monorepo, working end to end, 77 passing tests across 14 files.
 
 Stack: Next.js 16, React 19, TypeScript 5.9, Tailwind v4, `postgres.js`, Vitest 4, stock
 `postgres:17-alpine` under Docker Compose.
+
+## The claim underneath the implementation — state this early
+
+The piece should make one thing explicit before the reader gets deep into SQL, because
+otherwise they will file this as "a Postgres trick" and stop:
+
+> The boundary is a property of the **data layer**, not of Postgres. The invariant is two deploy
+> units, two credentials, and no path by which the low-trust unit obtains the high-trust one.
+
+Postgres `GRANT` plus row-level security is one implementation of that sentence. MySQL column
+grants are another. So are SQL Server row-level security, MongoDB read-only roles, DynamoDB IAM
+fine-grained access, BigQuery and Snowflake column policies, and — when the sandbox reaches
+data only through your own API — a read-only token scope.
+
+This matters for adoption. A reader on DynamoDB should not conclude the pattern is unavailable
+to them; they should conclude their enforcement point is an IAM policy instead of a `GRANT`.
+The engine-specific parts of this post are worked examples, not the argument.
+
+The corollary is the useful half: **if your data store cannot express a credential that is
+structurally unable to write, this pattern cannot be built on it** — and middleware is not a
+substitute, for the reason given below. Say that plainly. It is more credible than claiming
+universal applicability.
 
 ## The correction to make from Part 1
 
@@ -81,12 +106,22 @@ with three points called out:
 ## Two Postgres behaviours that changed the design
 
 These are the most useful things in the piece for a working engineer, and both were discovered
-by building it rather than reading about it.
+by building it rather than reading about it. They are Postgres specifics — but the general
+lesson transfers to any engine, so draw it out: **a denial that returns zero rows is
+indistinguishable from "no matching data."** Check affected-row counts, not just exceptions.
+Every store has some version of this trap.
 
-**1. Both enforcement layers return SQLSTATE `42501`.** The code cannot tell them apart. Only
-the message can: `permission denied for table projects` is the grant; `new row violates
-row-level security policy` is RLS. Any code that reports which layer refused must match on
-message text.
+**1. Three different failures share SQLSTATE `42501`.** The code cannot tell them apart; only
+the message can:
+
+- `permission denied for table projects` — the grant layer
+- `new row violates row-level security policy` — RLS
+- `must be owner of table projects` — DDL, a third case
+
+Any code that reports which layer refused has to match on message text. Worth admitting in the
+piece that the third one was missed on the first pass: an early draft of the repo's own
+`AGENTS.md` claimed DDL raised the grant message, and it took an adversarial review against a
+live database to catch it. That is a small, honest illustration of why the error text matters.
 
 **2. RLS refuses UPDATE and DELETE *silently*.** With no permissive policy the rows are simply
 invisible to modify, so the statement **succeeds against zero rows** and raises nothing. Only
@@ -97,6 +132,20 @@ That second one has a real consequence, and it is the strongest technical argume
 for a thrown exception would report a blocked write as a success. That is why this design uses
 grants as the primary layer and RLS as the backstop, rather than the other way round — grants
 raise loudly for every verb.
+
+## A detail worth one paragraph
+
+The sandbox deliberately exposes a raw-SQL box, which means a hostile visitor can send anything.
+A review caught that `experiment_user` had no statement timeout and the connection pool was
+small, so five `pg_sleep` calls could exhaust it. The fix is one line, and it is thematically the
+same move as everything else here:
+
+```sql
+alter role experiment_user set statement_timeout = '5s';
+```
+
+The limit travels with the credential rather than with whoever remembered to check. That is the
+whole pattern in miniature, and it is a good place to make the point compactly.
 
 ## The demo
 
@@ -124,6 +173,26 @@ proves it rather than asserting it. It **grants `INSERT` to `experiment_user` at
 simulating exactly the misconfiguration a team would eventually make — and shows RLS still
 refuses the row. Then it disables RLS and shows the grant still refuses. Both directions,
 automated, restoring state on every path.
+
+## What "we tested it" actually means here
+
+This is worth being concrete about, because "we verified the boundary" is the kind of claim
+readers discount by default. A reviewer attacked `experiment_user` directly against the live
+database and every one of these was refused by Postgres:
+
+`INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `COPY TO`, data-modifying CTEs
+(`WITH ... UPDATE ... RETURNING`), `SELECT ... FOR UPDATE`, `DROP TABLE`, `ALTER TABLE`,
+`CREATE INDEX`, `CREATE TABLE`, `CREATE SCHEMA`, self-`GRANT`, `ALTER TABLE ... OWNER TO`,
+`DISABLE ROW LEVEL SECURITY`, `CREATE POLICY`, `DROP POLICY`, `ALTER ROLE ... BYPASSRLS`, and
+`SET ROLE` to each of the other three roles.
+
+Confidentiality held on every indirect route tried too: direct select, `SELECT *`, `ORDER BY`
+and `WHERE` on the ungranted column, correlated subquery, join, system columns, and `COPY`.
+`pg_stats` leaks nothing, because that view is guarded on both `has_column_privilege` and
+`row_security_active`.
+
+Keep the list — its specificity is the argument. A reader who has been burned by hand-wavy
+security claims will recognise the difference.
 
 ## The promotion result — report it with its caveats
 
@@ -176,8 +245,20 @@ Claiming more would be dishonest.
 
 ## The AI angle — the reason this works for vibe coding
 
-The repo ships `AGENTS.md`, `CLAUDE.md`, per-app scoped instructions, and two skills, so Claude
-Code, Cursor, and Codex all get told which tier they are working in.
+The repo ships `AGENTS.md`, `CLAUDE.md`, and per-app scoped instructions, so Claude Code,
+Cursor, and Codex all get told which tier they are working in. It also ships three skills, and
+the split between them is worth explaining because it mirrors the architecture:
+
+- **`experiment-feature`** (repo-scoped) — how to build a new feature inside the sandbox: keep it
+  read-only, import only from the shared packages, and shape it so it can graduate later.
+- **`promote-to-core`** (repo-scoped) — how to graduate a finished feature: move the component to
+  the shared package, add the privileged write half in core, and record the measured diff. It
+  explicitly instructs the author to report a large diff rather than hide one.
+- **`permissioned-sandbox`** (installable, store-agnostic) — the one a reader takes away to apply
+  the pattern to their own stack.
+
+The first two teach an agent to work *within* the boundary. The third teaches someone to *build*
+one.
 
 **Those files are not enforcement, and each one says so in its own text.** An agent can ignore
 every word and Postgres still refuses the write.
@@ -201,12 +282,43 @@ removed for stock Postgres under Docker Compose. The migration cost almost nothi
 already vendor-neutral — which is itself the point: the boundary is a property of Postgres, so
 the pattern carries to RDS, Cloud SQL, or a container on a laptop unchanged.
 
+## The takeaway artifact
+
+The repo ships an installable skill at `skill/permissioned-sandbox/` — instructions someone
+drops into their own agent setup to apply this pattern to their own stack. Mention it near the
+end; it is the thing a convinced reader does next.
+
+It is deliberately **not** a Postgres tutorial. It leads with the invariant — two deploy units,
+two credentials, enforcement in the data layer — and treats Postgres as one implementation
+among several, with recipes for MySQL/MariaDB, SQL Server, Oracle, MongoDB, DynamoDB,
+Firestore, BigQuery, and Snowflake, plus the case where the sandbox reaches data only through
+your own API and the boundary has to be a token scope.
+
+Two things about it are worth a sentence each in the post, because they are the parts that make
+it honest rather than promotional:
+
+- **It tells you when the pattern does not apply.** If a data store cannot express a credential
+  that is structurally unable to write, this cannot be built on it. SQLite has no meaningful
+  in-process credential separation. If your API cannot issue a read-only scope, that is the work
+  to do first. A recipe that quietly degrades into a convention is worse than being told it does
+  not fit.
+- **It names where engines are weaker.** Snowflake masking returns a masked value rather than
+  raising. Firestore rules do not apply to the Admin SDK. MySQL has no row-level security, so
+  row restriction needs a view and is only as good as the grants beneath it. Uniform enthusiasm
+  across every engine would be the tell that nobody checked.
+
+Note plainly which recipes were executed and which were only inspected: the Postgres one was run
+against a live database twice, the DynamoDB policy validated as JSON, the rest reviewed but not
+executed. Saying so costs nothing and is the difference between a reference and a guess.
+
 ## Structure suggestion
 
 Open where Part 1 closed — the wall — then go straight to the mechanism. Show the SQL early;
 engineers will trust the piece faster once they see `GRANT` and `FORCE ROW LEVEL SECURITY`.
-Put the two surprising Postgres behaviours in the middle, where they read as hard-won rather
-than decorative. Close with the honest limits and the promotion number, then hand off to Part 3.
+Put the surprising Postgres behaviours in the middle, where they read as hard-won rather than
+decorative. The attack list belongs right after them — it is the evidence that earns the claim.
+Close with the honest limits and the promotion number, point at the skill, then hand off to
+Part 3.
 
 Do not oversell. The strongest version of this piece is the one that names what the pattern
 does not do.
