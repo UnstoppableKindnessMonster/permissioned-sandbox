@@ -21,7 +21,8 @@ localhost:3000/experiment  experiment  experiment_user   read only
 ```
 
 The boundary is not a code review rule, a middleware check, or a convention. It
-is `GRANT` and `ROW LEVEL SECURITY` in `db/migrations/0003_roles_grants_rls.sql`.
+is `GRANT` and `ROW LEVEL SECURITY` in
+`example/db/migrations/0003_roles_grants_rls.sql`.
 
 ## Prerequisites
 
@@ -29,7 +30,12 @@ Node >= 24, pnpm >= 11, and Docker. Nothing else — no vendor CLI, no ORM.
 
 ## Install and run
 
+The working implementation lives under `example/`. **Every command below —
+here and for the rest of this document — runs from inside `example/`, not the
+repository root. `cd example` before running anything.**
+
 ```bash
+git clone <repo> && cd <repo> && cd example
 pnpm install
 pnpm db:start                          # docker compose up --wait, then apply migrations + seed
 cp apps/core/.env.local.example       apps/core/.env.local
@@ -48,7 +54,7 @@ button in the escalation panel. It does not work, and the panel shows exactly wh
 pnpm test
 ```
 
-82/82 pass (15 test files, including this README's own five). What each suite proves:
+86/86 pass (16 test files, including this README's own five). What each suite proves:
 
 | Suite | What it proves |
 |---|---|
@@ -267,9 +273,9 @@ Considered and rejected. Two concrete reasons, not a stylistic preference:
   with `CREATE` privileges — which `0003_roles_grants_rls.sql` revokes from
   both application roles by design.
 
-Migrations here are plain SQL files in `db/migrations/`, applied in order by
-`scripts/db-apply.sh` via `psql`. No schema DSL stands between you and the
-grants you are reading above.
+Migrations here are plain SQL files in `example/db/migrations/`, applied in
+order by `example/scripts/db-apply.sh` via `psql`. No schema DSL stands
+between you and the grants you are reading above.
 
 ## Adapting this to your stack
 
@@ -341,7 +347,7 @@ Claiming more than that would be dishonest.
 
 ### A configuration trap worth naming: `EXPERIMENT_ZONE_URL`
 
-`apps/core/next.config.ts` falls back to `http://127.0.0.1:3001` when
+`example/apps/core/next.config.ts` falls back to `http://127.0.0.1:3001` when
 `EXPERIMENT_ZONE_URL` is unset:
 
 ```ts
@@ -429,8 +435,9 @@ services:
 ```
 
 `pnpm db:start` runs `docker compose up -d --wait`, so it blocks until that
-healthcheck passes, then runs `pnpm db:apply` (`scripts/db-apply.sh`), which
-applies every file in `db/migrations/` in order via `psql`, then `db/seed.sql`.
+healthcheck passes, then runs `pnpm db:apply` (`example/scripts/db-apply.sh`),
+which applies every file in `example/db/migrations/` in order via `psql`, then
+`example/db/seed.sql`.
 
 The official Postgres image also supports `/docker-entrypoint-initdb.d`:
 scripts dropped there run automatically on container start. This repo does not
@@ -445,12 +452,13 @@ here:
   clean schema, which is a much heavier and slower operation, and indistinguishable
   from `pnpm db:nuke`.
 - It **does not recurse into subdirectories**, so a `db/migrations/0001_x.sql`,
-  `0002_y.sql` layout would need to be flattened or symlinked into the mounted
-  directory to be picked up at all, coupling migration layout to the container
-  entrypoint's constraints.
+  `0002_y.sql` layout (`example/db/migrations/` here) would need to be
+  flattened or symlinked into the mounted directory to be picked up at all,
+  coupling migration layout to the container entrypoint's constraints.
 
-Applying migrations from the host via `psql` instead — `scripts/db-apply.sh`
-and `scripts/db-reset.sh` — decouples "get a schema" from "boot a container,"
+Applying migrations from the host via `psql` instead —
+`example/scripts/db-apply.sh` and `example/scripts/db-reset.sh` — decouples
+"get a schema" from "boot a container,"
 which is what lets `db:reset` be fast and `db:nuke` be the only destructive
 option:
 

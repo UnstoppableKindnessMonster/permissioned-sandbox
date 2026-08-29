@@ -43,7 +43,8 @@ Write it so it can graduate. That means:
   what the write half will need; core adds it during promotion.
 - Tests in `tests/`, so they move with the component.
 
-See `.claude/skills/experiment-feature/SKILL.md`.
+See `.claude/skills/experiment-feature/SKILL.md` at the repository root (one
+level above this workspace).
 
 ## This file is not a security boundary
 

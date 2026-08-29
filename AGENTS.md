@@ -13,8 +13,10 @@ are editing holds.
 | Can read `internal_cost` | yes | no — no column grant |
 | Can read `project_secrets` | yes | no — no grant at all |
 
-Read the `AGENTS.md` inside whichever app you are editing. It is more specific
-than this file and takes precedence.
+The working implementation lives under `example/`. Read the `AGENTS.md` inside
+whichever app you are editing (`example/apps/core/AGENTS.md` or
+`example/apps/experiment/AGENTS.md`). It is more specific than this file and
+takes precedence.
 
 ## This file is not a security boundary
 
@@ -27,16 +29,18 @@ That is deliberate. The pattern is designed so that correct behaviour does not
 depend on an agent's compliance. These files exist to make the right thing
 obvious and the wrong thing fail early, not to be trusted.
 
-The real boundary is `db/migrations/0003_roles_grants_rls.sql`.
+The real boundary is `example/db/migrations/0003_roles_grants_rls.sql`.
 
 ## Repository conventions
 
-- pnpm workspaces + Turborepo. Install with `pnpm install` from the root.
-- Shared code lives in `packages/`. Prefer extending `@repo/ui` and `@repo/types`
-  over adding app-local components — it is what makes promotion cheap.
-- Tests are Vitest, at the repo root in `tests/`, and run against a real local Postgres
-  (stock `postgres:17-alpine` via `docker compose`, no vendor tooling and no ORM).
-  Run `pnpm db:start` before `pnpm test`.
+- The implementation is a pnpm workspace + Turborepo monorepo under `example/`.
+  There is no root `package.json` — `cd example` before running any `pnpm` command.
+  Install with `pnpm install` from `example/`.
+- Shared code lives in `example/packages/`. Prefer extending `@repo/ui` and
+  `@repo/types` over adding app-local components — it is what makes promotion cheap.
+- Tests are Vitest, at the workspace root in `example/tests/`, and run against a real
+  local Postgres (stock `postgres:17-alpine` via `docker compose`, no vendor tooling
+  and no ORM). From `example/`, run `pnpm db:start` before `pnpm test`.
 - Never add a `CREATE ROLE` outside a `DO $$ ... IF NOT EXISTS $$` block. Roles are
   cluster-scoped: `pnpm db:reset` drops the `public` schema but leaves roles standing.
 - Never make `core_user` the owner of a table. Owners bypass RLS.

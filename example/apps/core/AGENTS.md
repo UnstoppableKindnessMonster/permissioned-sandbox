@@ -21,6 +21,7 @@ applies: tests first, review, no speculative schema changes.
 
 ## Promoting a feature from the sandbox
 
-See `.claude/skills/promote-to-core/SKILL.md`. The short version: move the
-component to `@repo/ui` unchanged, add the write half here, and record the
-diffstat in `docs/PROMOTION.md`.
+See `.claude/skills/promote-to-core/SKILL.md` at the repository root (one level
+above this workspace). The short version: move the component to `@repo/ui`
+unchanged, add the write half here, and record the diffstat in the repository
+root's `docs/PROMOTION.md`.

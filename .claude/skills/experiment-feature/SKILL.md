@@ -7,7 +7,7 @@ description: Use when building a new feature inside apps/experiment — the low-
 
 ## Before you start
 
-Read `apps/experiment/AGENTS.md`. The constraint that matters: this app connects
+Read `example/apps/experiment/AGENTS.md`. The constraint that matters: this app connects
 as `experiment_user` and cannot write. Design around that rather than fighting it.
 
 ## Steps
@@ -18,12 +18,12 @@ as `experiment_user` and cannot write. Design around that rather than fighting i
    nobody has granted, that is a conversation with whoever owns the schema, not
    something to work around.
 
-2. **Put the component in `apps/experiment/components/`.** One file, one
+2. **Put the component in `example/apps/experiment/components/`.** One file, one
    responsibility. Import only from `@repo/ui` and `@repo/types` — anything
    app-local becomes re-work at promotion time.
 
-3. **Write the test first, in `tests/`.** Keeping tests at the repo root means
-   they travel with the component when it moves to `packages/ui`.
+3. **Write the test first, in `example/tests/`.** Keeping tests at the workspace
+   root means they travel with the component when it moves to `packages/ui`.
 
 4. **If the feature needs a write, stop and split it.** Build the read half
    here. Write down what the write half needs — table, columns, the shape of the
@@ -33,8 +33,8 @@ as `experiment_user` and cannot write. Design around that rather than fighting i
 5. **Check denials correctly.** A blocked `UPDATE` may return zero rows rather
    than throwing. Use `classifyDenial(message, rowsAffected)` from `@repo/db`.
 
-6. **Verify.** `pnpm db:start && pnpm test`, then `pnpm dev` and look at
-   `http://localhost:3000/experiment`.
+6. **Verify.** From `example/`: `pnpm db:start && pnpm test`, then `pnpm dev`
+   and look at `http://localhost:3000/experiment`.
 
 ## Done means
 

@@ -14,6 +14,9 @@ both the steps below and for how to write up the next one.
 
 ## Steps
 
+All paths below and the commands in steps 4–5 are relative to `example/`, the
+workspace root — run them from there.
+
 1. **Move the file, do not rewrite it.**
    `git mv apps/experiment/components/<feature>.tsx packages/ui/src/<feature>.tsx`
    Export it from `packages/ui/src/index.ts`. Update the experiment app's import

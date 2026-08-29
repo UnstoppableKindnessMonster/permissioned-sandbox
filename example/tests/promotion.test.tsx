@@ -6,7 +6,8 @@ import { render, screen } from '@testing-library/react'
 import { ProjectHealthBadge, healthOf } from '@repo/ui'
 import type { Project } from '@repo/types'
 
-const root = resolve(__dirname, '..')
+const root = resolve(__dirname, '..')       // example/
+const repoRoot = resolve(root, '..')        // repository root, where docs/ lives
 
 const project: Project = {
   id: 'p', name: 'Atlas', description: '',
@@ -36,7 +37,7 @@ describe('promotion', () => {
   })
 
   it('the promotion is documented with a real diffstat', () => {
-    const doc = readFileSync(resolve(root, 'docs/PROMOTION.md'), 'utf8')
+    const doc = readFileSync(resolve(repoRoot, 'docs/PROMOTION.md'), 'utf8')
     // Assert the literal reported by the actual commit, not a loose pattern
     // that would pass on a fabricated number.
     expect(doc).toContain('7 files changed, 60 insertions(+), 5 deletions(-)')

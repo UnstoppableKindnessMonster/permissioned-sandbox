@@ -2,7 +2,10 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-const readme = readFileSync(resolve(__dirname, '..', 'README.md'), 'utf8')
+const root = resolve(__dirname, '..')       // example/
+const repoRoot = resolve(root, '..')         // repository root, where README.md lives
+
+const readme = readFileSync(resolve(repoRoot, 'README.md'), 'utf8')
 
 describe('README', () => {
   it('covers every required section', () => {
