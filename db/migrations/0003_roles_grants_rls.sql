@@ -28,6 +28,13 @@ begin
 end
 $$;
 
+-- The sandbox exposes a raw-SQL box on purpose, so bound what a hostile
+-- statement can cost. Expressed as a role attribute rather than app code,
+-- for the same reason everything else here is: the limit travels with the
+-- credential, not with whoever remembered to check.
+alter role experiment_user set statement_timeout = '5s';
+alter role experiment_user set idle_in_transaction_session_timeout = '10s';
+
 -- The role applying this migration (e.g. `postgres`) needs to be able to
 -- SET ROLE to app_owner in order to reassign table ownership below. Since
 -- Postgres 16, a CREATEROLE (non-superuser) grantor's implicit membership

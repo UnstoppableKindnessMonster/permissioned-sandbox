@@ -8,8 +8,13 @@ describe('multi-zone configuration', () => {
   it('the core app rewrites the experiment zone', () => {
     const config = readFileSync(resolve(root, 'apps/core/next.config.ts'), 'utf8')
     expect(config).toContain('rewrites')
-    expect(config).toContain('/experiment/:path*')
     expect(config).toContain('EXPERIMENT_ZONE_URL')
+    // The bare rule forwards the prefix rather than stripping it — the
+    // experiment app's basePath expects to receive it.
+    expect(config).toContain("{ source: '/experiment', destination: `${experimentZone}/experiment` }")
+    expect(config).toContain(
+      "{ source: '/experiment/:path*', destination: `${experimentZone}/experiment/:path*` }",
+    )
   })
 
   it('the experiment app sets a basePath so its assets resolve under the prefix', () => {

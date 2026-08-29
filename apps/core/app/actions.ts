@@ -2,12 +2,17 @@
 
 import { revalidatePath } from 'next/cache'
 import { coreDb } from '@repo/db-core'
-import { toProject } from '@repo/db'
+import { toProject, PROJECT_COLUMNS } from '@repo/db'
 import type { Project, ProjectInput } from '@repo/types'
+
+// PROJECT_COLUMNS is a trusted, compile-time list of identifiers (not
+// user input), passed through postgres.js's column helper so the column
+// list here can never drift from the one the sandbox's grant is scoped to.
+const columns = [...PROJECT_COLUMNS]
 
 export async function listProjects(): Promise<Project[]> {
   const rows = await coreDb<Record<string, unknown>[]>`
-    SELECT id, name, description, created_at, updated_at
+    SELECT ${coreDb(columns)}
     FROM projects ORDER BY created_at DESC`
   return rows.map(toProject)
 }
@@ -16,7 +21,7 @@ export async function createProject(input: ProjectInput): Promise<Project> {
   const rows = await coreDb<Record<string, unknown>[]>`
     INSERT INTO projects (name, description)
     VALUES (${input.name}, ${input.description})
-    RETURNING id, name, description, created_at, updated_at`
+    RETURNING ${coreDb(columns)}`
   revalidatePath('/')
   return toProject(rows[0]!)
 }

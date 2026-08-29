@@ -9,12 +9,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 for f in "$ROOT"/db/migrations/*.sql; do
   echo "applying $(basename "$f")"
-  psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f "$f"
+  psql "$DB_URL" -v ON_ERROR_STOP=1 -q --single-transaction -f "$f"
 done
 
 if [ -f "$ROOT/db/seed.sql" ]; then
   echo "applying seed.sql"
-  psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f "$ROOT/db/seed.sql"
+  psql "$DB_URL" -v ON_ERROR_STOP=1 -q --single-transaction -f "$ROOT/db/seed.sql"
 fi
 
 echo "database ready"

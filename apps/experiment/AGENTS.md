@@ -22,7 +22,9 @@ system from inside this directory, and you do not need to be careful about it.
 
 `experiment_user` holds `SELECT` on five columns of `projects` and nothing else.
 
-- `INSERT`, `UPDATE`, `DELETE`, and DDL raise `42501 permission denied for table projects`.
+- `INSERT`, `UPDATE`, and `DELETE` raise `42501 permission denied for table projects`.
+  DDL (e.g. `ALTER TABLE`, `DROP TABLE`) raises `42501 must be owner of table projects` —
+  same SQLSTATE, different message, because ownership and grants are separate checks.
 - If a grant were ever added by mistake, row-level security still refuses — but
   **`UPDATE` and `DELETE` are refused silently**: no error is raised, the rows
   are simply invisible to modify, and the statement reports **0 rows affected**.

@@ -1,6 +1,8 @@
 node_modules/
 .next/
 .turbo/
+.env
+.env.test
 .env*.local
 dist/
 *.tsbuildinfo

@@ -37,7 +37,8 @@ describe('promotion', () => {
 
   it('the promotion is documented with a real diffstat', () => {
     const doc = readFileSync(resolve(root, 'docs/PROMOTION.md'), 'utf8')
-    expect(doc).toMatch(/files? changed/)
-    expect(doc).toMatch(/insertions?\(\+\)/)
+    // Assert the literal reported by the actual commit, not a loose pattern
+    // that would pass on a fabricated number.
+    expect(doc).toContain('7 files changed, 60 insertions(+), 5 deletions(-)')
   })
 })
