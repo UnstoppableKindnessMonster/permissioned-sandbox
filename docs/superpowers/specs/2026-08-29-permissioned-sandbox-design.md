@@ -226,6 +226,27 @@ Each row must include the caveat that **none of these platform mechanisms are th
 
 A pooling subsection covers PgBouncer / RDS Proxy / Supabase pooler: transaction-mode pooling is safe here because each app has its own credential and never issues `SET ROLE`, but any adaptation that switches roles per request within a shared pool must move to session-mode pooling or separate pools.
 
+## Documentation deliverable: agent context
+
+The experiment layer exists so that people can build in it with AI assistance. The repository therefore ships the context those agents read, as a first-class deliverable.
+
+| File | Purpose |
+|---|---|
+| `AGENTS.md` | Portable root instructions — read by Codex, Cursor, Copilot, and others. Holds the two-tier table and the repo conventions. |
+| `CLAUDE.md` | Defers to `AGENTS.md` rather than duplicating it, so the two cannot drift. Points at the skills. |
+| `apps/core/AGENTS.md` | High-trust rules: use `@repo/db-core`, never add `@repo/db-readonly`, migrations touching roles are security changes. |
+| `apps/experiment/AGENTS.md` | Sandbox rules: which client exists, which columns are readable, how writes fail, how to shape a feature for promotion. |
+| `.claude/skills/experiment-feature/SKILL.md` | Workflow for building a feature in the sandbox. |
+| `.claude/skills/promote-to-core/SKILL.md` | Workflow for graduating a feature, including measuring the diff honestly. |
+
+### These files are not the security boundary
+
+They belong to Lock 1's tier, not Lock 3's. An agent can ignore every word of them and the database still refuses the write. Each file must say so explicitly, and `tests/agent-context.test.ts` asserts that the statement is present.
+
+This is the property that makes the pattern suitable for AI-assisted building in the first place: **correctness does not depend on the agent's compliance.** A design that relied on agents obeying their instruction files would have no boundary at all — it would have a convention. Stating this plainly in the files themselves prevents a reader from mistaking one for the other.
+
+`apps/experiment/AGENTS.md` must additionally document the silent-`UPDATE` semantics, because an agent that checks only for a thrown exception will report a zero-row RLS block as a success.
+
 ## Verification
 
 Vitest running against the real local Postgres. The local database is started via the Supabase CLI (`supabase start`, Postgres on port 54322), used purely as managed Postgres — every migration is plain SQL with no Supabase-specific constructs, portable to any instance. A `docker-compose.yml` is included as an alternative for anyone without the Supabase CLI.
@@ -236,6 +257,7 @@ Vitest running against the real local Postgres. The local database is started vi
 | `defense-in-depth.test.ts` | grant `INSERT` to `experiment_user`, assert RLS still refuses the row, then revoke — proving the layers are independent |
 | `isolation.test.ts` | `apps/experiment` does not declare `@repo/db-core` and cannot resolve it |
 | `promotion.test.ts` | the promoted component renders correctly in both apps |
+| `agent-context.test.ts` | the agent instruction files exist, are scoped per app, and each states that it is not the security boundary |
 
 Manual demo, after the suite passes: core CRUD works at `/`; every escalation bounces at `/experiment`.
 
@@ -247,6 +269,7 @@ Manual demo, after the suite passes: core CRUD works at `/`; every escalation bo
 4. Every escalation panel button produces a Postgres-level denial, shown raw.
 5. `docs/PROMOTION.md` contains a real diffstat from a real commit.
 6. `README.md` covers install, run, boundary verification, and adaptation to Vercel, AWS, GCP, Kubernetes, and plain Docker — each naming its enforcement primitive.
+7. `AGENTS.md`, `CLAUDE.md`, both app-scoped `AGENTS.md` files, and both skills exist, and each states that instruction files are not the security boundary.
 
 ## Open risks
 
