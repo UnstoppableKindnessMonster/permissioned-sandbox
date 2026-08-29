@@ -3334,141 +3334,171 @@ the same forward path a real deployment uses."
 
 ---
 
-## Task 16: An installable skill for adopting the pattern
+## Task 16: An installable, store-agnostic skill for adopting the pattern
 
-**Why:** the repo currently ships two skills scoped to ITSELF (`experiment-feature`, `promote-to-core`) — they tell an agent how to work *inside this codebase*. This task adds a third, different thing: a skill someone can install into their own Claude Code / agent setup to apply the pattern to **their** repo. It is the transferable artifact the write-up points at.
+**Why:** the repo already ships two skills scoped to ITSELF. This is a third, different artifact: one a reader installs into their own agent setup to apply the pattern to **their** stack. It is the transferable output of the whole project.
+
+**The framing that matters.** This repo implements the pattern with Next.js and Postgres, but neither is load-bearing. The invariant is:
+
+> Two deploy units, two credentials, and no path by which the low-trust unit obtains the high-trust one — with the read-only restriction enforced by the **data layer**, not by application code.
+
+Postgres `GRANT` + RLS is one way to satisfy that. So are MySQL column grants, SQL Server row-level security, MongoDB read-only roles, DynamoDB IAM fine-grained access, BigQuery/Snowflake column policies, and a scoped read-only API token when the sandbox has no direct data access at all. The skill must lead with the invariant and treat every engine as an implementation of it.
+
+**The most valuable thing the skill can do is tell a reader when the pattern does NOT apply to them.** If a store cannot express a credential that is structurally unable to write, this pattern cannot be built on it — and middleware is not a substitute, because the sandbox can import the client directly and bypass it. Saying so plainly is worth more than a recipe that quietly degrades into a convention.
 
 **Files:**
-- Create: `skill/permissioned-sandbox/SKILL.md`, `skill/permissioned-sandbox/references/migration-template.sql`, `skill/permissioned-sandbox/references/postgres-gotchas.md`, `skill/permissioned-sandbox/references/platform-adaptation.md`, `skill/README.md`
-- Test: `tests/skill.test.ts`
-
-**Interfaces:** no code. A self-contained skill directory a user copies into `~/.claude/skills/` or a project's `.claude/skills/`.
+- Create: `skill/permissioned-sandbox/SKILL.md`, `skill/permissioned-sandbox/references/{choosing-your-enforcement-point.md,recipes-sql.md,recipes-nosql-and-api.md,gotchas.md,deploy-separation.md}`, `skill/README.md`
+- Test: `tests/skill.test.ts` (in `example/tests/` if Task 17 has landed)
 
 - [ ] **Step 1: Write the failing test**
-
-`tests/skill.test.ts`:
 
 ```ts
 import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-const root = resolve(__dirname, '..')
-const read = (p: string) => readFileSync(resolve(root, p), 'utf8')
-const SKILL = 'skill/permissioned-sandbox/SKILL.md'
+const repoRoot = resolve(__dirname, '..', '..')   // adjust if run before Task 17
+const read = (p: string) => readFileSync(resolve(repoRoot, p), 'utf8')
+const DIR = 'skill/permissioned-sandbox'
 
 describe('installable skill', () => {
-  it('exists with valid frontmatter', () => {
-    const doc = read(SKILL)
+  it('has valid frontmatter', () => {
+    const doc = read(`${DIR}/SKILL.md`)
     expect(doc.startsWith('---')).toBe(true)
     expect(doc).toMatch(/^name: permissioned-sandbox$/m)
     expect(doc).toMatch(/^description: .{40,}$/m)
   })
 
-  it('ships the three reference files it cites', () => {
-    for (const f of ['migration-template.sql', 'postgres-gotchas.md', 'platform-adaptation.md']) {
-      expect(existsSync(resolve(root, 'skill/permissioned-sandbox/references', f))).toBe(true)
+  it('ships every reference file it cites', () => {
+    for (const f of ['choosing-your-enforcement-point.md', 'recipes-sql.md',
+                     'recipes-nosql-and-api.md', 'gotchas.md', 'deploy-separation.md']) {
+      expect(existsSync(resolve(repoRoot, DIR, 'references', f))).toBe(true)
     }
   })
 
-  it('states that the SQL is the boundary and instruction files are not', () => {
-    expect(read(SKILL)).toMatch(/not (the )?(a )?security boundary/i)
+  it('leads with a store-agnostic invariant, not with Postgres', () => {
+    const doc = read(`${DIR}/SKILL.md`)
+    const firstThird = doc.slice(0, Math.floor(doc.length / 3))
+    expect(firstThird).toMatch(/two (deploy units|credentials)/i)
+    // Postgres may appear later as one implementation, but must not be the premise.
+    expect(firstThird).not.toMatch(/^#+ .*postgres/im)
   })
 
-  it('documents the credential-disclosure limit rather than overclaiming', () => {
-    expect(read(SKILL)).toMatch(/credential disclosure|leaked credential/i)
+  it('covers engines beyond Postgres', () => {
+    const sql = read(`${DIR}/references/recipes-sql.md`)
+    const other = read(`${DIR}/references/recipes-nosql-and-api.md`)
+    for (const engine of [/mysql|mariadb/i, /sql server|mssql/i]) expect(sql).toMatch(engine)
+    for (const engine of [/mongo/i, /dynamo/i]) expect(other).toMatch(engine)
   })
 
-  it('warns about both Postgres surprises', () => {
-    const gotchas = read('skill/permissioned-sandbox/references/postgres-gotchas.md')
-    expect(gotchas).toMatch(/42501/)
-    expect(gotchas).toMatch(/zero rows|0 rows/i)
+  it('tells the reader when the pattern does NOT apply', () => {
+    const doc = read(`${DIR}/SKILL.md`) + read(`${DIR}/references/choosing-your-enforcement-point.md`)
+    expect(doc).toMatch(/does not apply|cannot be|not a fit|do not use this/i)
   })
 
-  it('never makes an app role the table owner in the template', () => {
-    const sql = read('skill/permissioned-sandbox/references/migration-template.sql')
-    expect(sql).toMatch(/owner to app_owner/i)
-    expect(sql).not.toMatch(/owner to core_user/i)
+  it('rejects middleware as a substitute for data-layer enforcement', () => {
+    const all = read(`${DIR}/SKILL.md`) + read(`${DIR}/references/choosing-your-enforcement-point.md`)
+    expect(all).toMatch(/middleware/i)
+  })
+
+  it('states the credential-disclosure limit and that instruction files do not enforce', () => {
+    const doc = read(`${DIR}/SKILL.md`)
+    expect(doc).toMatch(/credential disclosure|leaked credential/i)
+    expect(doc).toMatch(/not (the )?(a )?security boundary/i)
+  })
+
+  it('never makes an application role the table owner in any SQL sample', () => {
+    const sql = read(`${DIR}/references/recipes-sql.md`)
+    expect(sql).not.toMatch(/owner to (core_user|app_user|write_user)/i)
   })
 
   it('is self-contained — no path that only resolves inside this repo', () => {
-    const doc = read(SKILL)
+    const doc = read(`${DIR}/SKILL.md`)
     expect(doc).not.toMatch(/apps\/experiment\/components/)
     expect(doc).not.toMatch(/\/Users\//)
   })
 })
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [ ] **Step 2: Run it, watch it fail** (`ENOENT` on SKILL.md).
 
-Run: `npx vitest run tests/skill.test.ts`
-Expected: FAIL — `ENOENT` on `skill/permissioned-sandbox/SKILL.md`.
-
-- [ ] **Step 3: Write `SKILL.md`**
-
-Frontmatter, then the workflow. Required frontmatter:
+- [ ] **Step 3: `SKILL.md`** — the store-agnostic spine.
 
 ```markdown
 ---
 name: permissioned-sandbox
-description: Use when adding a low-trust experiment or sandbox tier to an existing application so that prototype or AI-generated code can read real production-shaped data but is architecturally unable to write it. Enforced by Postgres role grants and row-level security rather than application code.
+description: Use when adding a low-trust experiment or sandbox tier to an existing application so prototype or AI-generated code can read real data but is architecturally unable to write it. Enforcement lives in the data layer — database grants, IAM policy, or a scoped token — never in application code.
 ---
 ```
 
-The body must cover, in this order:
+Body, in this order:
 
-1. **When this applies, and when it does not.** It fits a team that wants product builders or AI agents working against real data and real components without a hand-off. It does NOT fit if the sandbox needs to write, if the data store is not Postgres, or if the threat model includes a hostile insider with access to deployment secrets — say that plainly.
+1. **The invariant**, stated before any technology: two deploy units, two credentials, no path from the low-trust unit to the high-trust credential, and the restriction enforced by the data layer. Everything else in the skill is an implementation of this sentence.
+2. **Decide whether the pattern applies at all** → point at `references/choosing-your-enforcement-point.md`. This comes BEFORE any recipe. Include the disqualifying cases inline: the sandbox needs to write; the store cannot express a read-only credential; the threat model includes someone with deploy-secret access.
+3. **Why middleware is not the alternative.** The sandbox can import the data client directly, and then the middleware never runs. It cannot survive its own threat model. Middleware is a reasonable second layer over a data-layer boundary; it is not a substitute for one.
+4. **The steps**, engine-neutral: inventory exactly what the sandbox must READ (name fields, not whole tables); create the restricted credential using the recipe for your store; make the privileged client unresolvable from the sandbox's build; give the sandbox its own deploy unit and only its own credential; verify by attempting writes and reading the errors.
+5. **The verification checklist** — the reader must attempt each and see it refused: create, update, delete, schema change, privilege change, reading an ungranted field, reading an ungranted collection/table. Note that the *error text* varies by engine and some engines fail silently; `references/gotchas.md` covers that.
+6. **Pointers** to each reference file with one line on what it answers.
+7. **The honest limits**: defends against application-layer mistakes, not credential disclosure; agent instruction files are ergonomics, not enforcement; a sandbox feature that needs to write needs a different design.
 
-2. **The one-paragraph mechanism.** Two deploy units, two database credentials, and no path by which the low-trust unit obtains the high-trust one. Everything else is a restatement.
+Write it as instructions to an agent working in an unfamiliar repo. No paths from this repository.
 
-3. **The steps**, concrete enough to follow against an unfamiliar repo:
-   - Inventory what the sandbox must READ. Name the columns; do not assume whole tables.
-   - Create the roles and grants from `references/migration-template.sql`, adapted to those tables.
-   - Split the database client so the low-trust app cannot resolve the privileged one. Explain the mechanism (separate packages + a non-hoisting installer) rather than prescribing pnpm specifically.
-   - Give the sandbox its own deploy unit and its own credential.
-   - Verify by attempting a write and reading the error.
-4. **The verification checklist** — the reader must actually attempt each and see it refused: INSERT, UPDATE, DELETE, DDL, self-GRANT, reading an ungranted column, reading an ungranted table.
-5. **A pointer to each reference file** and what it answers.
-6. **The honest limits**, stated not buried: this defends against application-layer mistakes, not credential disclosure; agent instruction files are ergonomics and not enforcement; and a sandbox feature that needs to write needs a different design.
+- [ ] **Step 4: `references/choosing-your-enforcement-point.md`**
 
-Write it as instructions to an agent doing the work, not as an essay. No repo-specific paths — someone applying this has their own layout.
+A decision procedure, not a lecture. Walk the reader through: where does the sandbox get data — direct database connection, a shared API, or an ORM against the same database? For each, name the enforcement point. Then a capability table: for each store, can it express (a) a read-only credential, (b) field/column-level restriction, (c) row-level restriction. Cover Postgres, MySQL/MariaDB, SQL Server, Oracle, SQLite, MongoDB, DynamoDB, Firestore, BigQuery, Snowflake, and "no direct access — API only".
 
-- [ ] **Step 4: Write `references/migration-template.sql`**
+Then the honest exits: SQLite has no meaningful in-process credential separation, so use file permissions and a separate process, or accept that the pattern does not apply. If the sandbox reaches data only through your own API, the boundary must live in that API's token scopes — and if your API cannot issue a read-only scope, that is the work to do first.
 
-A parameterised version of this repo's `db/migrations/0003_roles_grants_rls.sql`, with `<TABLE>` / `<READABLE_COLUMNS>` placeholders and the reasoning preserved in comments. It MUST keep: the `app_owner` NOLOGIN owner (never an app role — owners bypass RLS and can re-grant to themselves), the `DO $$ ... IF NOT EXISTS $$` role guards, `ENABLE` plus `FORCE` row level security, the column-scoped SELECT, and the deliberate absence of a write policy for the sandbox role. Include the `drop policy if exists` / `create policy` pairing and say why (Postgres has no `CREATE POLICY IF NOT EXISTS`).
+- [ ] **Step 5: `references/recipes-sql.md`**
 
-- [ ] **Step 5: Write `references/postgres-gotchas.md`**
+Working, parameterised snippets per engine, each preserving the reasoning in comments.
+- **Postgres** — the full treatment: a NOLOGIN owner role (never an app role — owners bypass RLS and can re-grant to themselves), `DO $$ ... IF NOT EXISTS $$` role guards, column-scoped `SELECT`, `ENABLE` + `FORCE` row level security, no write policy for the sandbox role, `drop policy if exists` before `create policy` (Postgres has no `CREATE POLICY IF NOT EXISTS`), and a `statement_timeout` role attribute if the sandbox exposes arbitrary SQL.
+- **MySQL / MariaDB** — column-level `GRANT SELECT (cols)`, a separate user per app, `REVOKE` defaults. Note plainly: **no row-level security**; row restriction needs a view plus `DEFINER` semantics, and views are only as good as the grants beneath them.
+- **SQL Server** — `GRANT SELECT ON ... (columns)`, `DENY` beating `GRANT`, and native Row-Level Security via `CREATE SECURITY POLICY` with a filter predicate.
+- **Oracle** — a read-only user plus VPD / fine-grained access control, briefly.
+Say which of these support column-level and row-level restriction natively, since that determines how much of the pattern survives.
 
-The two behaviours that change the design, both verified in this repo:
-- Both enforcement layers raise SQLSTATE `42501`; only the message distinguishes them (`permission denied for table X` vs `new row violates row-level security policy`). Include a `classifyDenial`-style snippet.
-- RLS refuses UPDATE and DELETE **silently** — zero rows affected, no exception. Only INSERT raises, via `WITH CHECK`. Spell out the consequence: code checking only for a thrown error reports a blocked write as a success, which is why grants belong as the primary layer and RLS as the backstop.
+- [ ] **Step 6: `references/recipes-nosql-and-api.md`**
 
-Also cover: `SELECT *` fails under a column-scoped grant because `*` expands to the ungranted column; and migration idempotency (`create table if not exists`, guarded seeds, drop/create policy pairs) if migrations may ever be applied forward against a live cluster.
+- **MongoDB** — a custom role with only the `find` action on named collections; field-level exclusion via a read-only view (`db.createView`) or `$project`; a separate connection string per app. Note that field-level restriction is weaker than a column grant: a view is enforced server-side but must be the only thing granted.
+- **DynamoDB** — IAM is the enforcement point and is genuinely strong here: an identity-based policy allowing only `dynamodb:GetItem`/`Query` on a table ARN, narrowed with `dynamodb:Attributes` condition keys and `dynamodb:Select` to prevent full-item reads. Include a policy skeleton.
+- **Firestore** — security rules, with the caveat that rules govern client SDK access, not admin SDK access, so the sandbox must not hold admin credentials.
+- **BigQuery / Snowflake** — column-level security and row access policies; note these are mature and a good fit.
+- **API-only** — when the sandbox has no direct data access, the boundary is a token scope. A read-only OAuth scope or a separate API key with read-only permission, issued to the sandbox deploy unit and never to a human's local `.env`. Include the check: can a holder of that token perform a write via any endpoint? If yes, the scope is not the boundary.
 
-- [ ] **Step 6: Write `references/platform-adaptation.md`**
+- [ ] **Step 7: `references/gotchas.md`**
 
-The invariant, then one section each for Vercel, AWS, Google Cloud, Kubernetes, and Docker Compose, naming the actual enforcement primitive per platform (per-project env vars; IAM resource policy on the secret; `roles/secretmanager.secretAccessor` bound per-secret, never project-wide; separate namespaces with RBAC). Include the pooling note: safe when each app holds its own credential and never issues `SET ROLE`; different analysis if roles switch per request inside a shared pool. End with the section stating these are credential-delivery controls, NOT a second security layer.
+Universal first, then engine-specific.
+- **Universal**: a denial that returns zero rows instead of an error is indistinguishable from "no matching data" — check affected-row counts, not just exceptions. Default-deny beats enumerated-deny: grant what is needed rather than revoking what is not. A `SELECT *` against a field-restricted credential usually fails, so name fields explicitly.
+- **Postgres, verified in this project's own implementation**: both enforcement layers raise SQLSTATE `42501` and are distinguishable only by message (`permission denied for table X` vs `new row violates row-level security policy`); DDL raises `must be owner of table X`, which is a third message with the same code. RLS refuses UPDATE and DELETE **silently** — zero rows, no exception — while only INSERT raises via `WITH CHECK`. State the consequence: code that checks only for a thrown error reports a blocked write as success, which is why grants belong as the primary layer and RLS as the backstop.
+- **Migration idempotency** if migrations may be applied forward against a live cluster: `create table if not exists`, guarded seeds, drop/create policy pairs.
 
-- [ ] **Step 7: Write `skill/README.md`**
+- [ ] **Step 8: `references/deploy-separation.md`**
 
-Short. What the skill is, how to install it (copy `permissioned-sandbox/` into `~/.claude/skills/` for global use or `.claude/skills/` in a project), and that it is provider-neutral — the `SKILL.md` format is read by Claude Code, and the content is plain Markdown any agent can consume. Note that this repo's own `.claude/skills/` holds two DIFFERENT, repo-scoped skills and this is not those.
+The invariant restated per platform, naming the actual enforcement primitive: Vercel (per-project env vars; a preview deployment inherits its project's, so the sandbox must be its own project), AWS (IAM resource policy on the secret; prefer RDS IAM auth over a static password), Google Cloud (`roles/secretmanager.secretAccessor` bound per-secret, never project-wide — the common misconfiguration), Kubernetes (separate namespaces with RBAC; NetworkPolicy is NOT the boundary here), and plain Docker Compose. Include the pooling note: safe when each app holds its own credential and never switches roles per request; a shared pool with per-request role switching needs session-mode pooling or separate pools. Close with the section stating these are credential-DELIVERY controls, not a second security layer.
 
-- [ ] **Step 8: Verify**
+- [ ] **Step 9: `skill/README.md`**
 
-Run: `npx vitest run tests/skill.test.ts` → 7 passing.
-Then the full suite and report exact counts.
-Then re-read `SKILL.md` as if you had never seen this repo and confirm every instruction is followable without it.
+What it is, how to install (copy `permissioned-sandbox/` into `~/.claude/skills/` globally or `.claude/skills/` per-project), that the content is plain Markdown any agent can read, and that this repo's own `.claude/skills/` holds two different repo-scoped skills. One line noting the worked reference implementation lives in `example/` and uses Postgres, but the skill is not limited to it.
 
-- [ ] **Step 9: Commit**
+- [ ] **Step 10: Verify**
+
+Run the skill test → 9 passing. Full suite → report exact counts.
+Then read `SKILL.md` as if you had never seen this repo, and confirm someone on MySQL or DynamoDB could follow it without feeling it was written for someone else.
+Spot-check the SQL and the IAM policy skeletons for syntax errors — an engine you cannot test is no excuse for a snippet that does not parse. Say in your report which snippets you were able to verify and which you could not.
+
+- [ ] **Step 11: Commit**
 
 ```bash
-git add skill/ tests/skill.test.ts
-git commit -m "feat: installable skill for applying the permissioned sandbox pattern
+git add skill/ tests/skill.test.ts   # path depends on whether Task 17 has landed
+git commit -m "feat: installable, store-agnostic skill for the permissioned sandbox pattern
 
-Provider-neutral instructions plus a parameterised migration template, the
-two Postgres behaviours that drive the design, and per-platform credential
-separation. Distinct from the repo-scoped skills in .claude/skills/."
+Leads with the invariant — two deploy units, two credentials, enforcement in
+the data layer — and treats Postgres as one implementation among several.
+Covers MySQL, SQL Server, MongoDB, DynamoDB, BigQuery/Snowflake, and the
+API-token case, plus how to tell when the pattern does not apply at all."
 ```
+
 
 ---
 
