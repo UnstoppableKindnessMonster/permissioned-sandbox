@@ -1,0 +1,107 @@
+-- ---------------------------------------------------------------
+-- Roles. Cluster-scoped, so they do NOT survive `supabase db
+-- reset` (which recreates the whole cluster) but DO survive
+-- `supabase db push` and any forward application against a
+-- cluster where they already exist. The IF NOT EXISTS guards make
+-- this migration idempotent for that forward-application path —
+-- without them, re-running against a live cluster aborts with
+-- "role \"core_user\" already exists".
+-- Passwords are development-only; production supplies them from a
+-- secrets manager and never stores them in a migration.
+-- ---------------------------------------------------------------
+do $$
+begin
+  if not exists (select from pg_roles where rolname = 'app_owner') then
+    create role app_owner nologin;
+  end if;
+
+  if not exists (select from pg_roles where rolname = 'core_user') then
+    create role core_user login password 'core_dev_pw';
+  else
+    alter role core_user login password 'core_dev_pw';
+  end if;
+
+  if not exists (select from pg_roles where rolname = 'experiment_user') then
+    create role experiment_user login password 'experiment_dev_pw';
+  else
+    alter role experiment_user login password 'experiment_dev_pw';
+  end if;
+end
+$$;
+
+-- The role applying this migration (e.g. `postgres`) needs to be able to
+-- SET ROLE to app_owner in order to reassign table ownership below. Since
+-- Postgres 16, a CREATEROLE (non-superuser) grantor's implicit membership
+-- in a role it creates does NOT include INHERIT or SET by default, so this
+-- must be requested explicitly. This does not weaken the boundary: it
+-- grants app_owner membership only to the privileged role running
+-- migrations, never to core_user or experiment_user.
+--
+-- Note: `grant app_owner to current_user [with set true];` — using the
+-- current_user/session_user keyword directly as a GRANT ROLE target —
+-- reproducibly segfaults the Postgres 17.6 server in this local Supabase
+-- image (signal 11, confirmed via docker logs). Resolving it to a plain
+-- identifier through dynamic SQL first avoids that parser path entirely.
+do $$
+begin
+  execute format('grant app_owner to %I', current_user);
+end
+$$;
+
+-- ---------------------------------------------------------------
+-- Schema access. Default-deny: revoke from PUBLIC, then grant USAGE
+-- only. Neither app role receives CREATE, so neither can add tables.
+-- ---------------------------------------------------------------
+revoke all on schema public from public;
+grant usage on schema public to core_user, experiment_user;
+grant all   on schema public to app_owner;
+
+-- ---------------------------------------------------------------
+-- Ownership. app_owner owns the tables and never logs in.
+-- Owning role would bypass RLS and could re-grant to itself, so
+-- neither application role may own anything.
+-- ---------------------------------------------------------------
+alter table public.projects        owner to app_owner;
+alter table public.project_secrets owner to app_owner;
+
+-- ---------------------------------------------------------------
+-- Layer 1: GRANTS. Denies loudly, for every verb.
+-- ---------------------------------------------------------------
+revoke all on public.projects        from core_user, experiment_user;
+revoke all on public.project_secrets from core_user, experiment_user;
+
+grant select, insert, update, delete on public.projects        to core_user;
+grant select, insert, update, delete on public.project_secrets to core_user;
+
+-- Column-scoped: internal_cost is invisible to the sandbox, and so
+-- `select *` fails. No view is needed to hide a column.
+grant select (id, name, description, created_at, updated_at)
+  on public.projects to experiment_user;
+-- project_secrets: no grant at all.
+
+-- ---------------------------------------------------------------
+-- Layer 2: RLS. Independent of the grants above — it holds even if
+-- someone later adds a write grant by mistake. See Task 4.
+-- FORCE subjects the owner to policy as well.
+-- ---------------------------------------------------------------
+alter table public.projects enable row level security;
+alter table public.projects force  row level security;
+
+create policy core_all on public.projects
+  for all to core_user using (true) with check (true);
+
+create policy exp_read on public.projects
+  for select to experiment_user using (true);
+-- Deliberately no insert/update/delete policy for experiment_user.
+
+alter table public.project_secrets enable row level security;
+alter table public.project_secrets force  row level security;
+
+create policy secrets_core_all on public.project_secrets
+  for all to core_user using (true) with check (true);
+
+-- ---------------------------------------------------------------
+-- Future tables default to no access for either app role.
+-- ---------------------------------------------------------------
+alter default privileges for role app_owner in schema public
+  revoke all on tables from core_user, experiment_user;
