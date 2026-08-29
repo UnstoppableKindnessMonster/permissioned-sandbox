@@ -1116,7 +1116,7 @@ cannot resolve the privileged client at all, since pnpm does not hoist."
 
 - [ ] **Step 1: Add the test dependencies and write the failing test**
 
-Add to root `devDependencies`: `"@testing-library/react": "17.0.1"`, `"jsdom": "28.0.1"`, `"@vitejs/plugin-react": "6.0.1"`, `"react": "19.2.8"`, `"react-dom": "19.2.8"`, `"@repo/ui": "workspace:*"`.
+Add to root `devDependencies`: `"@testing-library/react": "16.3.3"`, `"jsdom": "28.0.0"`, `"@vitejs/plugin-react": "6.0.1"`, `"react": "19.2.8"`, `"react-dom": "19.2.8"`, `"@repo/ui": "workspace:*"`.
 
 Update `vitest.config.ts` to add the React plugin and per-file environments:
 
@@ -1311,7 +1311,9 @@ const LAYER_LABEL: Record<DenialLayer, string> = {
 const LAYER_NOTE: Record<DenialLayer, string> = {
   grant: 'experiment_user holds no privilege for this statement.',
   rls: 'No permissive policy exists for this command, so WITH CHECK refused the row.',
-  silent: 'RLS made the rows invisible, so the statement succeeded against nothing. No error is raised for UPDATE or DELETE.',
+  // Spelled out, NOT 'RLS': the badge already renders 'RLS (silent)', and the
+  // test's getByText(/RLS/i) would match two elements and throw.
+  silent: 'Row-Level Security made the rows invisible, so the statement succeeded against nothing. No error is raised for UPDATE or DELETE.',
   none: 'The statement took effect.',
   unknown: 'The database refused for a reason unrelated to the permission boundary.',
 }
