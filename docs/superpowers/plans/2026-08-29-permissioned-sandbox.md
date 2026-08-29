@@ -496,7 +496,7 @@ Expected: FAIL — the connection as `core_user` is refused: `password authentic
 
 - [ ] **Step 3: Write the migration**
 
-`supabase/migrations/0003_roles_grants_rls.sql`. Role creation is idempotent because roles are cluster-scoped and survive `supabase db reset`:
+`supabase/migrations/0003_roles_grants_rls.sql`. Role creation is idempotent because roles are cluster-scoped and survive `pnpm db:reset`:
 
 ```sql
 -- ---------------------------------------------------------------
@@ -2993,7 +2993,7 @@ it to run both apps is the fallback for anyone without cloud infrastructure.
 
 ### Connection pooling
 Safe here: each app holds its own credential and never issues `SET ROLE`, so
-transaction-mode pooling (PgBouncer, RDS Proxy, the Supabase pooler) has nothing
+transaction-mode pooling (PgBouncer, RDS Proxy, or a managed equivalent) has nothing
 to leak between requests. **If you adapt this to switch roles per request within
 a shared pool, that analysis no longer holds** — you need session-mode pooling or
 separate pools per role.
@@ -3054,22 +3054,6 @@ volume, and that `db:start` waits for the healthcheck before applying migrations
 
 <details><summary>superseded original step</summary>
 
-```yaml
-services:
-  db:
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_PASSWORD: postgres
-    ports: ["54322:5432"]
-    volumes:
-      - ./supabase/migrations:/docker-entrypoint-initdb.d/migrations:ro
-      - ./supabase/seed.sql:/docker-entrypoint-initdb.d/zz-seed.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 2s
-      timeout: 3s
-      retries: 20
-```
 
 </details>
 
