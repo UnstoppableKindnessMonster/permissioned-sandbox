@@ -1,0 +1,10 @@
+{
+  "name": "@repo/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit" },
+  "dependencies": { "@repo/types": "workspace:*", "postgres": "3.4.9" },
+  "devDependencies": { "typescript": "~5.9.3" }
+}
