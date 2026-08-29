@@ -2546,8 +2546,8 @@ The real boundary is `db/migrations/0003_roles_grants_rls.sql`.
 - Tests are Vitest, at the repo root in `tests/`, and run against a real local Postgres
   (stock `postgres:17-alpine` via `docker compose`, no vendor tooling and no ORM).
   Run `pnpm db:start` before `pnpm test`.
-- Never add a `CREATE ROLE` outside a `DO $$ ... IF NOT EXISTS $$` block; roles
-  are cluster-scoped and survive `supabase db reset`.
+- Never add a `CREATE ROLE` outside a `DO $$ ... IF NOT EXISTS $$` block. Roles are
+  cluster-scoped: `pnpm db:reset` drops the `public` schema but leaves roles standing.
 - Never make `core_user` the owner of a table. Owners bypass RLS.
 ```
 
