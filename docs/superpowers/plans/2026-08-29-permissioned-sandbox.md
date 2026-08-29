@@ -20,10 +20,10 @@
 - **Package names:** `@repo/types`, `@repo/db`, `@repo/db-core`, `@repo/db-readonly`, `@repo/ui`.
 - **`apps/experiment/package.json` must never list `@repo/db-core`.** This is asserted by a test.
 - **Dev database URLs** (local only; production uses a secrets manager):
-  - superuser: `postgresql://postgres:postgres@127.0.0.1:54422/postgres`
-  - core: `postgresql://core_user:core_dev_pw@127.0.0.1:54422/postgres`
-  - experiment: `postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54422/postgres`
-- **Ports:** core `3000`, experiment `3001`, Postgres `54422`.
+  - superuser: `postgresql://postgres:postgres@127.0.0.1:54322/postgres`
+  - core: `postgresql://core_user:core_dev_pw@127.0.0.1:54322/postgres`
+  - experiment: `postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54322/postgres`
+- **Ports:** core `3000`, experiment `3001`, Postgres `54322`.
 
 ### Two Postgres semantics every task must respect
 
@@ -223,9 +223,9 @@ export default defineConfig({
 import { config } from 'dotenv'
 config({ path: '.env.test', quiet: true })
 
-process.env.SUPERUSER_DATABASE_URL ??= 'postgresql://postgres:postgres@127.0.0.1:54422/postgres'
-process.env.CORE_DATABASE_URL ??= 'postgresql://core_user:core_dev_pw@127.0.0.1:54422/postgres'
-process.env.EXPERIMENT_DATABASE_URL ??= 'postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54422/postgres'
+process.env.SUPERUSER_DATABASE_URL ??= 'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+process.env.CORE_DATABASE_URL ??= 'postgresql://core_user:core_dev_pw@127.0.0.1:54322/postgres'
+process.env.EXPERIMENT_DATABASE_URL ??= 'postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54322/postgres'
 ```
 
 - [ ] **Step 4: Install and run the test**
@@ -581,7 +581,7 @@ Expected: PASS — 13 tests. If case 7 fails with `permission denied for table p
 The test proves it; this proves the test isn't lying. Run:
 
 ```bash
-psql 'postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54422/postgres' \
+psql 'postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54322/postgres' \
   -c "update projects set name='pwned';"
 ```
 
@@ -1487,7 +1487,7 @@ export default config
 
 ```bash
 # core_user: full DML on projects.
-CORE_DATABASE_URL=postgresql://core_user:core_dev_pw@127.0.0.1:54422/postgres
+CORE_DATABASE_URL=postgresql://core_user:core_dev_pw@127.0.0.1:54322/postgres
 
 # Where the experiment zone is served from. Task 10.
 EXPERIMENT_ZONE_URL=http://127.0.0.1:3001
@@ -1812,7 +1812,7 @@ export default config
 ```bash
 # experiment_user: column-scoped SELECT on projects. Nothing else.
 # CORE_DATABASE_URL is deliberately absent and must never be added here.
-EXPERIMENT_DATABASE_URL=postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54422/postgres
+EXPERIMENT_DATABASE_URL=postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54322/postgres
 ```
 
 Copy `apps/core/tsconfig.json` and `apps/core/postcss.config.mjs` unchanged.
@@ -2847,7 +2847,7 @@ Docker Compose alone works too — see *Adapting this to your stack*.
 
 ```bash
 pnpm install
-pnpm db:start                     # Postgres on 127.0.0.1:54422
+pnpm db:start                     # Postgres on 127.0.0.1:54322
 pnpm db:reset                     # migrations + seed
 cp apps/core/.env.local.example       apps/core/.env.local
 cp apps/experiment/.env.local.example apps/experiment/.env.local
@@ -2875,7 +2875,7 @@ pnpm test
 Do not take the suite's word for it. Reproduce it directly:
 
 ```bash
-psql 'postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54422/postgres' \
+psql 'postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54322/postgres' \
   -c "update projects set name='pwned';"
 # ERROR:  permission denied for table projects
 ```
@@ -3036,7 +3036,7 @@ services:
     image: postgres:17-alpine
     environment:
       POSTGRES_PASSWORD: postgres
-    ports: ["54422:5432"]
+    ports: ["54322:5432"]
     volumes:
       - ./supabase/migrations:/docker-entrypoint-initdb.d/migrations:ro
       - ./supabase/seed.sql:/docker-entrypoint-initdb.d/zz-seed.sql:ro
