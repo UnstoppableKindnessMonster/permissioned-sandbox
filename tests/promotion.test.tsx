@@ -32,6 +32,7 @@ describe('promotion', () => {
     expect(expPage).toContain('@repo/ui')
     expect(expPage).not.toContain('../components/project-health')
     expect(corePage).toContain('ProjectHealthBadge')
+    expect(corePage).toContain('@repo/ui')
   })
 
   it('the promotion is documented with a real diffstat', () => {
