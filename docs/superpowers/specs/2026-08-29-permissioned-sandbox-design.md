@@ -195,6 +195,37 @@ Promotion is a real, reviewable commit:
 
 `docs/PROMOTION.md` records the before/after diffstat. This is the artifact that supports or falsifies the "refinement, not reconstruction" claim. **If the diff turns out to be large, that is a finding to report, not to hide.** A promotion that requires substantial rewriting is evidence against the pattern and belongs in Part 2 as such.
 
+## Documentation deliverable: README.md
+
+The README is a primary deliverable, not an afterthought. Audience is engineers evaluating whether to adopt the pattern.
+
+Required sections:
+
+1. **What this is / what it proves** — the two-tier trust model in a diagram and three paragraphs.
+2. **Prerequisites** — Node 24, pnpm 11, Docker, and either the Supabase CLI or plain `docker-compose`.
+3. **Install and run** — clone, `pnpm install`, start the database, run migrations, seed, `pnpm dev`. Exact commands, with the two URLs (`/` and `/experiment`) and what to click.
+4. **Verifying the boundary** — how to run the suite, what each file asserts, and how to read a `42501`. Includes the manual `psql` reproduction so a reader can confirm the denial without trusting the app code.
+5. **How the boundary works** — the three locks, with the load-bearing one called out. Full annotated SQL.
+6. **Adapting this to your stack** — see below.
+7. **Promotion workflow** — how to graduate a feature, with the measured diffstat from this repo's own promotion commit.
+8. **Limitations** — what this PoC does not address (auth, multi-tenancy, audit logging, secret rotation, the pooling caveat).
+
+### Adapting to deployment platforms
+
+The pattern reduces to one invariant: **two deploy units, two database credentials, and no path by which the experiment unit obtains the core credential.** Everything platform-specific is a restatement of that. The README covers each of the following, in each case naming the enforcement primitive rather than describing it generically:
+
+| Platform | Deploy-unit separation | Credential separation | Notes to cover |
+|---|---|---|---|
+| **Vercel** | Two projects, distinct root directories, rewrite from core to experiment | Per-project environment variables; the core project's variable is never created in the experiment project | Preview deployments inherit env vars — the experiment project must not be a fork of the core project. Skew protection across zones. |
+| **AWS** | Two ECS services / Lambda functions behind one ALB or CloudFront distribution, path-routed | Distinct IAM task roles; each reads only its own Secrets Manager secret, enforced by resource policy on the secret | IAM resource policies are the real boundary — a task role that cannot `GetSecretValue` on the core secret cannot escalate. RDS IAM auth as an alternative to static passwords. |
+| **Google Cloud** | Two Cloud Run services behind one HTTPS load balancer with path matchers | Distinct service accounts; Secret Manager IAM bound per-secret to per-service-account | `roles/secretmanager.secretAccessor` granted on the individual secret, never at project level — the common misconfiguration. Cloud SQL IAM auth as an alternative. |
+| **Kubernetes** | Two Deployments, one Ingress with path rules | Two Secrets in separate Namespaces, each mounted only into its own Pod; RBAC prevents cross-namespace reads | NetworkPolicy is not the boundary here and should not be presented as one. Discuss why a shared namespace with two Secrets is weaker than two namespaces. External Secrets Operator / Vault sidecar patterns. |
+| **Single host / Docker Compose** | Two containers, reverse proxy path-routing | Separate `env_file` per service | The fallback for readers without cloud infrastructure; also what the PoC ships. |
+
+Each row must include the caveat that **none of these platform mechanisms are the security boundary** — they are what prevents the wrong credential from reaching the experiment unit. If every one of them fails and the experiment app somehow obtains `CORE_DATABASE_URL`, the pattern has been defeated. The database grants hold against application-layer mistakes, not against credential disclosure. The README must say this plainly rather than implying defense in depth it does not provide.
+
+A pooling subsection covers PgBouncer / RDS Proxy / Supabase pooler: transaction-mode pooling is safe here because each app has its own credential and never issues `SET ROLE`, but any adaptation that switches roles per request within a shared pool must move to session-mode pooling or separate pools.
+
 ## Verification
 
 Vitest running against the real local Postgres. The local database is started via the Supabase CLI (`supabase start`, Postgres on port 54322), used purely as managed Postgres — every migration is plain SQL with no Supabase-specific constructs, portable to any instance. A `docker-compose.yml` is included as an alternative for anyone without the Supabase CLI.
@@ -215,6 +246,7 @@ Manual demo, after the suite passes: core CRUD works at `/`; every escalation bo
 3. Both apps run under one domain; `/experiment` is reachable through the core shell.
 4. Every escalation panel button produces a Postgres-level denial, shown raw.
 5. `docs/PROMOTION.md` contains a real diffstat from a real commit.
+6. `README.md` covers install, run, boundary verification, and adaptation to Vercel, AWS, GCP, Kubernetes, and plain Docker — each naming its enforcement primitive.
 
 ## Open risks
 
