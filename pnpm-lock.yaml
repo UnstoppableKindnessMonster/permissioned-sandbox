@@ -11,9 +11,6 @@ importers:
       '@repo/db':
         specifier: workspace:*
         version: link:packages/db
-      '@repo/db-core':
-        specifier: workspace:*
-        version: link:packages/db-core
       '@repo/types':
         specifier: workspace:*
         version: link:packages/types

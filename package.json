@@ -15,7 +15,6 @@
   },
   "devDependencies": {
     "@repo/db": "workspace:*",
-    "@repo/db-core": "workspace:*",
     "@repo/types": "workspace:*",
     "@repo/ui": "workspace:*",
     "turbo": "2.10.12",
