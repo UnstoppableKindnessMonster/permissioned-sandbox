@@ -2536,15 +2536,16 @@ That is deliberate. The pattern is designed so that correct behaviour does not
 depend on an agent's compliance. These files exist to make the right thing
 obvious and the wrong thing fail early, not to be trusted.
 
-The real boundary is `supabase/migrations/0003_roles_grants_rls.sql`.
+The real boundary is `db/migrations/0003_roles_grants_rls.sql`.
 
 ## Repository conventions
 
 - pnpm workspaces + Turborepo. Install with `pnpm install` from the root.
 - Shared code lives in `packages/`. Prefer extending `@repo/ui` and `@repo/types`
   over adding app-local components — it is what makes promotion cheap.
-- Tests are Vitest, at the repo root in `tests/`, and run against a real local
-  Postgres. Start it with `pnpm db:start` before `pnpm test`.
+- Tests are Vitest, at the repo root in `tests/`, and run against a real local Postgres
+  (stock `postgres:17-alpine` via `docker compose`, no vendor tooling and no ORM).
+  Run `pnpm db:start` before `pnpm test`.
 - Never add a `CREATE ROLE` outside a `DO $$ ... IF NOT EXISTS $$` block; roles
   are cluster-scoped and survive `supabase db reset`.
 - Never make `core_user` the owner of a table. Owners bypass RLS.
@@ -2636,7 +2637,7 @@ applies: tests first, review, no speculative schema changes.
 - Do not add `@repo/db-readonly` to this app. The two clients are separate
   packages so that neither app can reach the other's credential, and
   `tests/isolation.test.ts` asserts it.
-- Schema changes go in `supabase/migrations/` as numbered plain SQL. Anything
+- Schema changes go in `db/migrations/` as numbered plain SQL, applied by `scripts/db-apply.sh`. Anything
   touching roles, grants, or policies changes the security boundary — say so in
   the commit message and expect it to be reviewed as a security change.
 - New shared components belong in `@repo/ui`, not in `apps/core/app/`. The
@@ -2855,19 +2856,17 @@ localhost:3000/experiment  experiment  experiment_user   read only
 ```
 
 The boundary is not a code review rule, a middleware check, or a convention. It
-is `GRANT` and `ROW LEVEL SECURITY` in `supabase/migrations/0003_roles_grants_rls.sql`.
+is `GRANT` and `ROW LEVEL SECURITY` in `db/migrations/0003_roles_grants_rls.sql`.
 
 ## Prerequisites
 
-Node >= 24, pnpm >= 11, Docker, and the Supabase CLI (`brew install supabase/tap/supabase`).
-Docker Compose alone works too — see *Adapting this to your stack*.
+Node >= 24, pnpm >= 11, and Docker. Nothing else — no vendor CLI, no ORM.
 
 ## Install and run
 
 ```bash
 pnpm install
-pnpm db:start                     # Postgres on 127.0.0.1:54322
-pnpm db:reset                     # migrations + seed
+pnpm db:start                     # docker compose up + apply migrations and seed
 cp apps/core/.env.local.example       apps/core/.env.local
 cp apps/experiment/.env.local.example apps/experiment/.env.local
 pnpm dev                          # core :3000, experiment :3001
@@ -2911,7 +2910,7 @@ ergonomics: a fast, obvious error. It is not security.
 **Lock 2 — environment.** `CORE_DATABASE_URL` is never set in the experiment
 app's environment. Separate processes, separate `.env.local`, separate deploy target.
 
-**Lock 3 — Postgres.** Include `supabase/migrations/0003_roles_grants_rls.sql`
+**Lock 3 — Postgres.** Include `db/migrations/0003_roles_grants_rls.sql`
 verbatim in a fenced block — the reader should not have to open another file to
 see the boundary — and call out these four points beneath it:
 
@@ -2988,9 +2987,9 @@ boundary here** and should not be presented as one — both Pods legitimately re
 the same database; what differs is who they authenticate as.
 
 ### Docker Compose
-Two services, a reverse proxy path-routing `/experiment`, separate `env_file` per
-service. This is what the repo ships (`docker-compose.yml`) and the fallback for
-anyone without cloud infrastructure.
+Two app services, a reverse proxy path-routing `/experiment`, separate `env_file` per
+service. The repo already ships `docker-compose.yml` for the database itself; extending
+it to run both apps is the fallback for anyone without cloud infrastructure.
 
 ### Connection pooling
 Safe here: each app holds its own credential and never issues `SET ROLE`, so
@@ -3047,7 +3046,13 @@ for AI-assisted building: correctness does not depend on the agent's compliance.
   scratch table needs a schema `experiment_user` owns — a design not explored here.
 ````
 
-- [ ] **Step 4: Write `docker-compose.yml`**
+- [ ] **Step 4: Confirm `docker-compose.yml` is documented (it already exists — Task 15 shipped it)**
+
+Do NOT create a new compose file. Task 15 already added one for the database. This step
+is only to confirm the README describes it accurately: the image tag, the port, the named
+volume, and that `db:start` waits for the healthcheck before applying migrations.
+
+<details><summary>superseded original step</summary>
 
 ```yaml
 services:
@@ -3066,12 +3071,13 @@ services:
       retries: 20
 ```
 
-Note in the README that Postgres runs `/docker-entrypoint-initdb.d` files in
-lexical order, so the `migrations/` mount requires flattening the numbered files
-into the top level (or an entrypoint script that loops over them). Verify this
-actually works before documenting it as an option; if it does not, say so and
-keep the Supabase CLI as the only supported path rather than shipping a broken
-alternative.
+</details>
+
+Task 15 deliberately does NOT use `/docker-entrypoint-initdb.d` — it runs only on the
+first boot of an empty volume and does not recurse into subdirectories, which would make
+`db:reset` mean "destroy the container". Migrations apply via `psql` from
+`scripts/db-apply.sh` instead. Document that reasoning; it is the kind of detail a reader
+adapting this to their own stack will otherwise rediscover the hard way.
 
 - [ ] **Step 5: Run the test and the full suite**
 
@@ -3197,7 +3203,13 @@ In `db/migrations/0003_roles_grants_rls.sql`, the header comment references `sup
 -- DO $$ ... IF NOT EXISTS $$ block.
 ```
 
-- [ ] **Step 4: Write `docker-compose.yml`**
+- [ ] **Step 4: Confirm `docker-compose.yml` is documented (it already exists — Task 15 shipped it)**
+
+Do NOT create a new compose file. Task 15 already added one for the database. This step
+is only to confirm the README describes it accurately: the image tag, the port, the named
+volume, and that `db:start` waits for the healthcheck before applying migrations.
+
+<details><summary>superseded original step</summary>
 
 ```yaml
 # Plain Postgres. No vendor tooling — the whole point of this repo is that
