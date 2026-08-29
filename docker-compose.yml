@@ -1,0 +1,25 @@
+# Plain Postgres. No vendor tooling — the whole point of this repo is that
+# the boundary is enforced by Postgres itself, so the database it runs on
+# should be the stock image.
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: permissioned-sandbox-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    # 54322, not 5432, so this does not collide with a system Postgres.
+    ports:
+      - "54322:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  pgdata:

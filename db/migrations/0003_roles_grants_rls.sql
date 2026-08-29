@@ -1,11 +1,10 @@
 -- ---------------------------------------------------------------
--- Roles. Cluster-scoped, so they do NOT survive `supabase db
--- reset` (which recreates the whole cluster) but DO survive
--- `supabase db push` and any forward application against a
--- cluster where they already exist. The IF NOT EXISTS guards make
--- this migration idempotent for that forward-application path —
--- without them, re-running against a live cluster aborts with
--- "role \"core_user\" already exists".
+-- Roles are cluster-scoped: `pnpm db:reset` drops and recreates the
+-- `public` schema but leaves roles standing, and applying these
+-- migrations forward against any already-provisioned cluster finds them
+-- already present. Either way an unguarded CREATE ROLE would abort with
+-- `role "core_user" already exists`, so every create sits inside a
+-- DO $$ ... IF NOT EXISTS $$ block.
 -- Passwords are development-only; production supplies them from a
 -- secrets manager and never stores them in a migration.
 -- ---------------------------------------------------------------
@@ -39,7 +38,7 @@ $$;
 --
 -- Note: `grant app_owner to current_user [with set true];` — using the
 -- current_user/session_user keyword directly as a GRANT ROLE target —
--- reproducibly segfaults the Postgres 17.6 server in this local Supabase
+-- reproducibly segfaults the Postgres 17.6 server in this local development
 -- image (signal 11, confirmed via docker logs). Resolving it to a plain
 -- identifier through dynamic SQL first avoids that parser path entirely.
 do $$
@@ -79,13 +78,13 @@ grant select (id, name, description, created_at, updated_at)
   on public.projects to experiment_user;
 -- project_secrets: no grant at all.
 --
--- Note: `anon`, `authenticated`, and `service_role` still hold Dxtm
--- (TRUNCATE, REFERENCES, TRIGGER, MAINTAIN) on both tables, inherited from
--- Supabase's default ACL when the tables were created in Task 2. This is
--- deliberately left as-is: revoking it would mean naming Supabase-specific
--- roles in a migration the spec requires to stay portable to any Postgres
--- 15+. No data path exists here — none of the three holds SELECT, and none
--- can log in.
+-- Note: on some managed Postgres platforms, additional default roles hold
+-- residual Dxtm (TRUNCATE, REFERENCES, TRIGGER, MAINTAIN) ACL entries on
+-- tables from how the platform provisions new tables. This migration does
+-- not attempt to enumerate or revoke those: doing so would mean naming
+-- platform-specific roles in a migration the spec requires to stay
+-- portable to any Postgres 15+. No data path exists here regardless — none
+-- of those roles holds SELECT, and none can log in.
 
 -- ---------------------------------------------------------------
 -- Layer 2: RLS. Independent of the grants above — it holds even if

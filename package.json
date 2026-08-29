@@ -9,9 +9,11 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "vitest run",
-    "db:start": "supabase start",
-    "db:stop": "supabase stop",
-    "db:reset": "supabase db reset"
+    "db:start": "docker compose up -d --wait && pnpm db:apply",
+    "db:stop": "docker compose down",
+    "db:apply": "bash scripts/db-apply.sh",
+    "db:reset": "bash scripts/db-reset.sh",
+    "db:nuke": "docker compose down -v"
   },
   "devDependencies": {
     "@repo/db": "workspace:*",
