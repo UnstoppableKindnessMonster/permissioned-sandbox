@@ -14,7 +14,7 @@
 
 - **Node** >= 24, **pnpm** >= 11. Repo pins `packageManager` in root `package.json`.
 - **TypeScript** `~5.9.3`. Do not use TypeScript 7 — it is stable but the Next 16 tooling chain is not yet validated against it, and version archaeology is not what this PoC is for.
-- **All migrations are plain SQL**, portable to any Postgres 15+. No Supabase-specific constructs (`auth.*`, `storage.*`, `supabase_*` roles). The Supabase CLI is a container runner, nothing more.
+- **All migrations are plain SQL**, portable to any Postgres 15+. No vendor-specific constructs. As of Task 15 the database is stock `postgres:17-alpine` under Docker Compose, applied with `psql`; there is no Supabase CLI and no ORM. **Prisma is deliberately excluded** — it wraps Postgres errors, hiding the raw SQLSTATE the escalation panel exists to display.
 - **Role-creating migrations must be idempotent.** VERIFIED EMPIRICALLY, and not for the
   reason originally written here: `supabase db reset` recreates the whole cluster, so roles
   do NOT survive it — a probe role present before a reset was gone after. Plain `CREATE ROLE`
@@ -3098,6 +3098,242 @@ Covers Vercel, AWS, GCP, Kubernetes, and Docker Compose, each naming the
 enforcement primitive that keeps the core credential out of the experiment
 deploy unit — and states plainly that those are credential-delivery controls,
 not the security boundary."
+```
+
+---
+
+## Task 15: Replace Supabase CLI with Docker Compose (executed after Task 11, before Task 12)
+
+**Why this exists:** the spec always required migrations portable to any Postgres 15+, and that held — there is not one Supabase construct in any migration, package, or app. Supabase appeared only as three npm scripts running a container. Removing it makes the repo's portability claim literal rather than aspirational, and removes a vendor dependency from a pattern whose whole argument is that the boundary is plain Postgres.
+
+**Explicitly NOT adding Prisma.** It would wrap Postgres errors in `PrismaClientKnownRequestError`, and the escalation panel exists to display the raw `42501` and `permission denied for table projects`. Its `findMany()` also selects every scalar field, which hits `internal_cost` and fails the column-scoped grant. And `prisma migrate` wants a shadow database with CREATE privileges that `0003` deliberately revokes. Raw SQL plus `postgres.js` stays.
+
+**Files:**
+- Create: `docker-compose.yml`, `scripts/db-apply.sh`, `scripts/db-reset.sh`, `db/migrations/{0001,0002,0003}` (moved), `db/seed.sql` (moved)
+- Delete: `supabase/` entirely
+- Modify: root `package.json` scripts, `db/migrations/0003_roles_grants_rls.sql` (comment only)
+- Test: `tests/database-setup.test.ts`
+
+**Interfaces:**
+- Consumes: the existing plain-SQL migrations, unchanged in content.
+- Produces: `pnpm db:start`, `pnpm db:stop`, `pnpm db:reset`, `pnpm db:apply` — same contract every later task already relies on. Postgres stays on **54322** (not 5432) so the repo does not collide with a system Postgres.
+
+**A design improvement, not just a swap.** Do NOT use `/docker-entrypoint-initdb.d`. It runs only on first boot of an empty volume, does not recurse into subdirectories, and would make `db:reset` require destroying the container. Apply migrations with an explicit `psql` script instead. That is also what a real deployment does — it exercises the same forward-application path the `DO $$ ... IF NOT EXISTS $$` guards in `0003` exist for, so those guards become load-bearing on every reset rather than decorative.
+
+- [ ] **Step 1: Write the failing test**
+
+`tests/database-setup.test.ts`:
+
+```ts
+import { describe, it, expect } from 'vitest'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+const root = resolve(__dirname, '..')
+const read = (p: string) => readFileSync(resolve(root, p), 'utf8')
+
+describe('database tooling is vendor-neutral', () => {
+  it('ships a docker-compose file and no supabase directory', () => {
+    expect(existsSync(resolve(root, 'docker-compose.yml'))).toBe(true)
+    expect(existsSync(resolve(root, 'supabase'))).toBe(false)
+  })
+
+  it('keeps migrations as plain SQL under db/migrations', () => {
+    for (const f of ['0001_projects.sql', '0002_project_secrets.sql', '0003_roles_grants_rls.sql']) {
+      expect(existsSync(resolve(root, 'db/migrations', f))).toBe(true)
+    }
+    expect(existsSync(resolve(root, 'db/seed.sql'))).toBe(true)
+  })
+
+  it('has no Supabase reference left in scripts, compose, or SQL', () => {
+    const pkg = read('package.json')
+    expect(pkg).not.toMatch(/supabase/i)
+    expect(read('docker-compose.yml')).not.toMatch(/supabase/i)
+    for (const f of ['db/migrations/0003_roles_grants_rls.sql', 'db/seed.sql']) {
+      expect(read(f)).not.toMatch(/supabase/i)
+    }
+  })
+
+  it('pins Postgres to a major version rather than latest', () => {
+    expect(read('docker-compose.yml')).toMatch(/image:\s*postgres:\d+/)
+  })
+
+  it('exposes the same db script contract later tasks rely on', () => {
+    const scripts = JSON.parse(read('package.json')).scripts
+    for (const s of ['db:start', 'db:stop', 'db:reset', 'db:apply']) {
+      expect(scripts).toHaveProperty(s)
+    }
+  })
+
+  it('does not use docker-entrypoint-initdb.d, which only runs on first boot', () => {
+    expect(read('docker-compose.yml')).not.toMatch(/docker-entrypoint-initdb\.d/)
+  })
+})
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `npx vitest run tests/database-setup.test.ts`
+Expected: FAIL — `docker-compose.yml` does not exist; `supabase/` does.
+
+- [ ] **Step 3: Move the SQL, delete Supabase**
+
+```bash
+mkdir -p db
+git mv supabase/migrations db/migrations
+git mv supabase/seed.sql db/seed.sql
+git rm -r --cached supabase >/dev/null 2>&1 || true
+rm -rf supabase
+```
+
+In `db/migrations/0003_roles_grants_rls.sql`, the header comment references `supabase db reset` / `supabase db push`. Rewrite that paragraph to describe the mechanism generically, preserving the reasoning exactly:
+
+```sql
+-- Roles are cluster-scoped: `pnpm db:reset` drops and recreates the
+-- `public` schema but leaves roles standing, and applying these
+-- migrations forward against any already-provisioned cluster finds them
+-- already present. Either way an unguarded CREATE ROLE would abort with
+-- `role "core_user" already exists`, so every create sits inside a
+-- DO $$ ... IF NOT EXISTS $$ block.
+```
+
+- [ ] **Step 4: Write `docker-compose.yml`**
+
+```yaml
+# Plain Postgres. No vendor tooling — the whole point of this repo is that
+# the boundary is enforced by Postgres itself, so the database it runs on
+# should be the stock image.
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: permissioned-sandbox-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    # 54322, not 5432, so this does not collide with a system Postgres.
+    ports:
+      - "54322:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+```
+
+Migrations are deliberately NOT mounted into `/docker-entrypoint-initdb.d`: that path runs only on the first boot of an empty volume, which would make `db:reset` mean "destroy the container".
+
+- [ ] **Step 5: Write the apply and reset scripts**
+
+`scripts/db-apply.sh`:
+
+```bash
+#!/usr/bin/env bash
+# Apply every migration in order, then the seed. Idempotent by design:
+# this is the same forward-application path a real deployment uses, which
+# is why 0003 guards its CREATE ROLE statements.
+set -euo pipefail
+
+DB_URL="${SUPERUSER_DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+for f in "$ROOT"/db/migrations/*.sql; do
+  echo "applying $(basename "$f")"
+  psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f "$f"
+done
+
+if [ -f "$ROOT/db/seed.sql" ]; then
+  echo "applying seed.sql"
+  psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f "$ROOT/db/seed.sql"
+fi
+
+echo "database ready"
+```
+
+`scripts/db-reset.sh`:
+
+```bash
+#!/usr/bin/env bash
+# Drop the public schema and re-apply. Roles are cluster-scoped and
+# deliberately survive this, so every reset re-runs the CREATE ROLE guards
+# in 0003 against roles that already exist — the exact case they exist for.
+set -euo pipefail
+
+DB_URL="${SUPERUSER_DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+psql "$DB_URL" -v ON_ERROR_STOP=1 -q -c 'drop schema if exists public cascade; create schema public;'
+exec "$ROOT/scripts/db-apply.sh"
+```
+
+`chmod +x` both.
+
+- [ ] **Step 6: Rewrite the npm scripts**
+
+In root `package.json`, replace the three Supabase scripts with:
+
+```json
+    "db:start": "docker compose up -d --wait && pnpm db:apply",
+    "db:stop": "docker compose down",
+    "db:apply": "bash scripts/db-apply.sh",
+    "db:reset": "bash scripts/db-reset.sh",
+    "db:nuke": "docker compose down -v",
+```
+
+`--wait` blocks until the healthcheck passes, so `db:apply` never races the server. `db:nuke` is the escape hatch that also destroys the volume.
+
+- [ ] **Step 7: Verify from a genuinely clean state**
+
+This is the real test of the task. Run in order and paste the real output of each:
+
+```bash
+pnpm db:nuke          # destroy any existing volume
+pnpm db:start         # up, wait for healthy, apply migrations + seed
+pnpm test             # full suite
+```
+
+Expected: `pnpm test` → **67/67 passing** (61 from Task 11, plus 6 new). If the count differs, report the real number.
+
+Then prove reset works and that the role guards hold on a second application:
+
+```bash
+pnpm db:reset
+pnpm db:reset         # twice — the second proves the CREATE ROLE guards work
+pnpm test
+```
+
+Both resets must succeed. A failure on the second reset with `role "core_user" already exists` means the guards are broken.
+
+- [ ] **Step 8: Re-verify the boundary itself, by hand**
+
+The database was rebuilt by new tooling, so re-prove the thing the repo exists to demonstrate. Paste real output:
+
+```bash
+psql 'postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54322/postgres' -c "update projects set name='pwned';"
+psql 'postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54322/postgres' -c "select * from projects limit 1;"
+psql 'postgresql://experiment_user:experiment_dev_pw@127.0.0.1:54322/postgres' -c "select name from projects limit 1;"
+```
+
+Expected: `permission denied for table projects`, `permission denied for table projects`, then a real row. If any differs, STOP and report BLOCKED.
+
+- [ ] **Step 9: Commit**
+
+```bash
+git add docker-compose.yml scripts/ db/ package.json pnpm-lock.yaml tests/database-setup.test.ts
+git add -u supabase 2>/dev/null || true
+git commit -m "refactor: replace the Supabase CLI with plain Postgres in Docker Compose
+
+The migrations were always vendor-neutral SQL and the data layer was always
+postgres.js; Supabase only ever ran the container. Migrations now apply via
+psql from an explicit script rather than docker-entrypoint-initdb.d, which
+runs only on first boot — so db:reset re-applies them against a live cluster,
+the same forward path a real deployment uses."
 ```
 
 ---

@@ -249,7 +249,9 @@ This is the property that makes the pattern suitable for AI-assisted building in
 
 ## Verification
 
-Vitest running against the real local Postgres. The local database is started via the Supabase CLI (`supabase start`, Postgres on port 54322), used purely as managed Postgres — every migration is plain SQL with no Supabase-specific constructs, portable to any instance. A `docker-compose.yml` is included as an alternative for anyone without the Supabase CLI.
+Vitest running against a real local Postgres: stock `postgres:17-alpine` under Docker Compose on port 54322, with migrations applied by `psql` from an explicit script. There is no vendor CLI and no ORM.
+
+**Prisma is deliberately excluded.** It would wrap Postgres errors in its own error type, and the escalation panel's entire purpose is displaying the unmediated SQLSTATE `42501` and its message. Its default queries also select every mapped column, which would fail against the column-scoped grant, and `prisma migrate` expects a shadow database with CREATE privileges that the security migration revokes. Raw SQL and `postgres.js` keep the reader looking directly at what Postgres did.
 
 | Suite | Asserts |
 |---|---|
@@ -274,6 +276,7 @@ Manual demo, after the suite passes: core CRUD works at `/`; every escalation bo
 ## Open risks
 
 - **Connection pooling and `SET ROLE`.** Not applicable here — each app holds a distinct credential and connects as its own role, so there is no per-request role switching to leak across pooled connections. Worth flagging for anyone adapting this to a Supabase-pooler or PgBouncer deployment, where the transaction-pooling mode changes the analysis.
-- **Migration ordering.** Role and grant migrations must run after table creation. Enforced by filename ordering (`0003_` after `0001_`).
+- **Migration ordering.** Role and grant migrations must run after table creation. Enforced by filename ordering (`0003_` after `0001_`), applied in sorted order by `scripts/db-apply.sh`.
+- **`docker-entrypoint-initdb.d` is deliberately unused.** It runs only on the first boot of an empty volume and does not recurse into subdirectories, which would make `db:reset` mean "destroy the container". Applying migrations with `psql` instead exercises the same forward-application path a real deployment uses.
 - **Role idempotency.** `supabase db reset` recreates the cluster, so roles do not survive it (verified). Guards on `CREATE ROLE` are still required for the forward-application path — `db push`, or any already-provisioned cluster — where the roles do exist and an unguarded create aborts the migration.
 - **Tailwind v4 `@source` across workspace packages.** Class scanning across package boundaries needs explicit `@source` directives; a missed directive produces silently unstyled shared components. Covered by the manual demo.
